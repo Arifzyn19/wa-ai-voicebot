@@ -18,6 +18,8 @@ import type { TtsManager } from '../tts/manager.js'
 import { TtsError } from '../tts/types.js'
 import { QueuedPcmResource } from '../tts/queue.js'
 import type { CallSession } from './state.js'
+import type { Personality } from '../personality/types.js'
+import type { ResolvedVoice } from '../voices/types.js'
 
 export interface CallServiceOptions {
 	/** Numbers allowed to call in or be called. */
@@ -34,6 +36,10 @@ export interface CallServiceOptions {
 	tts?: TtsManager
 	/** System prompt for the per-call conversation context. */
 	systemPrompt?: string
+	/** Active personality: supplies system prompt, voice, temperature and optional model override. */
+	personality?: Personality
+	/** Voice resolved against the active TTS provider for this personality. */
+	resolvedVoice?: ResolvedVoice
 	/** Opening spoken by TTS at call start so the caller knows they are talking to an AI. */
 	greeting?: string
 	log?: (message: string) => void
@@ -103,7 +109,7 @@ export class VoiceCallService {
 		let generation = 0
 		let silenceLogged = false
 		const context = this.options.llm
-			? new ConversationContext({ systemPrompt: this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT })
+			? new ConversationContext({ systemPrompt: this.options.personality?.systemPrompt ?? this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT })
 			: undefined
 		const silenceTimer = setTimeout(() => {
 			if (!silenceLogged) {
@@ -137,6 +143,10 @@ export class VoiceCallService {
 				userText: text,
 				signal,
 				log: message => this.log(message),
+				modelOverride: this.options.personality?.modelOverride,
+				temperature: this.options.personality?.temperature,
+				ttsVoice: this.options.resolvedVoice?.voice,
+				ttsSpeed: this.options.resolvedVoice?.speed,
 				onAudio: chunk => enqueueAudio(chunk, gen, signal)
 			})
 		}
@@ -216,13 +226,13 @@ export class VoiceCallService {
 				const greeting = this.options.greeting ?? 'Halo, saya asisten AI. Silakan bicara, saya mendengarkan.'
 				const greetingController = new AbortController()
 				aiController = greetingController
-				void this.options.tts.synthesize(greeting, { signal: greetingController.signal }).then(pcm => {
+				void this.options.tts.synthesize(greeting, { signal: greetingController.signal, voice: this.options.resolvedVoice?.voice, speed: this.options.resolvedVoice?.speed }).then(pcm => {
 					enqueueAudio(pcm, generation, greetingController.signal)
 				}).catch(error => {
 					if (error instanceof TtsError && error.code === 'aborted') return
 					this.log(`greeting TTS failed: ${(error as Error).message}`)
 				})
-				this.log('AI greeting queued; waiting for speech (incoming PCM counted only, never recorded)')
+				this.log(`AI greeting queued (${this.options.personality?.name ?? 'default'}); waiting for speech (incoming PCM counted only, never recorded)`)
 			} else {
 				botSpeaking = true
 				player.play(new LiveTone())

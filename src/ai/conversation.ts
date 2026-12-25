@@ -39,6 +39,11 @@ export interface ConversationTurnOptions {
 	/** Called with each synthesized PCM chunk in order. */
 	onAudio: (pcm: Buffer) => void
 	log?: (message: string) => void
+	/** Personality overrides applied to every turn in this call. */
+	modelOverride?: string
+	temperature?: number
+	ttsVoice?: string
+	ttsSpeed?: number
 	}
 
 export interface TurnLatency {
@@ -63,6 +68,8 @@ export async function runConversationTurn(options: ConversationTurnOptions): Pro
 		try {
 			const text = await llm.complete(context.messages(), {
 				signal,
+				model: options.modelOverride,
+				temperature: options.temperature,
 				onDelta: delta => {
 					if (firstDeltaMs === undefined) firstDeltaMs = Date.now() - startedAt
 					reply += delta
@@ -84,7 +91,7 @@ export async function runConversationTurn(options: ConversationTurnOptions): Pro
 				const chunk = await queue.next()
 				if (chunk === undefined) break
 				if (signal.aborted) break
-				const pcm = await tts.synthesize(chunk, { signal })
+				const pcm = await tts.synthesize(chunk, { signal, voice: options.ttsVoice, speed: options.ttsSpeed })
 				if (signal.aborted) break
 				if (firstAudioMs === undefined) firstAudioMs = Date.now() - startedAt
 				audioChunks++

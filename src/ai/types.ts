@@ -20,6 +20,9 @@ export interface ChatMessage {
 export interface LlmOptions {
 	signal?: AbortSignal
 	onDelta?: (delta: string) => void
+	/** Per-turn personality override; must be accepted by the upstream provider. */
+	model?: string
+	temperature?: number
 }
 
 export interface LlmProvider {

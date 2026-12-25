@@ -27,8 +27,9 @@ export class OpenAICompatibleLlm implements LlmProvider {
 	async complete(messages: ChatMessage[], options: LlmOptions = {}): Promise<string> {
 		if (!messages.length) throw new LlmError('config', 'No messages to send')
 		if (options.signal?.aborted) throw new LlmError('aborted', 'LLM request aborted')
-		const body: Record<string, unknown> = { model: this.options.model, messages, stream: true }
-		if (this.options.temperature !== undefined) body.temperature = this.options.temperature
+		const body: Record<string, unknown> = { model: options.model ?? this.options.model, messages, stream: true }
+		const temperature = options.temperature ?? this.options.temperature
+		if (temperature !== undefined) body.temperature = temperature
 		if (this.options.maxCompletionTokens !== undefined) body.max_completion_tokens = this.options.maxCompletionTokens
 
 		const timeout = AbortSignal.timeout(this.options.timeoutMs)

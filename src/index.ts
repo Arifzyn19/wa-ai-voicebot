@@ -8,6 +8,8 @@ import { VoiceCallService } from './calls/manager.js'
 import { createSttProvider, sttConfigFromEnv, SttManager } from './stt/manager.js'
 import { createLlmProvider, llmConfigFromEnv, LlmManager } from './ai/llm.js'
 import { createTtsProvider, ttsConfigFromEnv, TtsManager } from './tts/manager.js'
+import { VoiceManager } from './voices/manager.js'
+import { PersonalityManager } from './personality/manager.js'
 
 const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
 const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
@@ -42,6 +44,28 @@ if (ttsConfig && !llmConfig) throw new Error('TTS_PROVIDER requires LLM_PROVIDER
 const tts = ttsConfig ? new TtsManager(createTtsProvider(ttsConfig), ttsConfig.maxChars) : undefined
 if (ttsConfig) console.log(`TTS enabled: provider=${ttsConfig.provider} model=${ttsConfig.model} voice=${ttsConfig.provider === 'deepgram' ? ttsConfig.model : ttsConfig.voice}`)
 
+const voices = new VoiceManager()
+const personalities = new PersonalityManager(voices, {
+	id: process.env.PERSONALITY?.trim() || undefined,
+	voiceId: process.env.VOICE_ID?.trim() || undefined
+})
+const customFile = process.env.PERSONALITIES_FILE?.trim()
+if (customFile) console.log(`Custom personalities loaded: ${await personalities.loadCustomFile(customFile)} from ${customFile}`)
+const personality = personalities.active
+let resolvedVoice: ReturnType<VoiceManager['resolve']> | undefined
+if (ttsConfig) {
+	try {
+		resolvedVoice = voices.resolve(personality.defaultVoiceId, ttsConfig.provider)
+	} catch (error) {
+		if (process.env.VOICE_ID?.trim()) throw error
+		const fallback = voices.list(ttsConfig.provider)[0]
+		if (!fallback) throw error
+		console.warn(`Voice ${personality.defaultVoiceId} unavailable on ${ttsConfig.provider}; using ${fallback.voice_id}`)
+		resolvedVoice = voices.resolve(fallback.voice_id, ttsConfig.provider)
+	}
+	console.log(`Personality: ${personality.name} (${personality.id}) | voice=${resolvedVoice.voice}`)
+}
+
 await mkdir(authDir, { recursive: true, mode: 0o700 })
 await chmod(authDir, 0o700)
 
@@ -55,7 +79,7 @@ async function connect(): Promise<void> {
 	const { state, saveCreds } = await useMultiFileAuthState(authDir)
 	const sock = makeWASocket({ auth: state })
 	const calls = createCallManager(sock)
-	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt, llm, tts, systemPrompt: llmConfig?.systemPrompt })
+	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt, llm, tts, personality, resolvedVoice })
 	voice = callService
 	sock.ev.on('creds.update', () => void saveCreds())
 	sock.ev.on('messages.upsert', async ({ messages, type }) => {

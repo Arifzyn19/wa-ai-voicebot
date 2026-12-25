@@ -31,9 +31,10 @@ export class DeepgramTts implements TtsProvider {
 	async synthesize(text: string, options: SynthesisOptions = {}): Promise<Buffer> {
 		if (!text.trim()) throw new TtsError('empty_text', 'Empty TTS text')
 		if (options.signal?.aborted) throw new TtsError('aborted', 'TTS request aborted')
-		const isFlux = this.model.startsWith('flux-')
+		const model = options.voice ?? this.model
+		const isFlux = model.startsWith('flux-')
 		const params = new URLSearchParams({
-			model: this.model,
+			model,
 			encoding: 'linear16',
 			container: 'wav',
 			sample_rate: '16000'

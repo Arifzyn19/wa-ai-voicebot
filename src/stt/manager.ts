@@ -1,4 +1,5 @@
 import { OpenAICompatibleStt } from './providers/openai-compatible.js'
+import { DeepgramStt } from './providers/deepgram.js'
 import { SttError, type TranscribeOptions, type TranscriptionProvider } from './types.js'
 
 export interface SttManagerOptions {
@@ -12,7 +13,7 @@ export interface SttManagerOptions {
 }
 
 export interface SttEnvConfig {
-	provider: string
+	provider: 'openai-compatible' | 'deepgram'
 	apiKey: string
 	baseUrl: string
 	model: string
@@ -28,27 +29,38 @@ const DEFAULT_MAX_BYTES = 16_000 * 2 * 30
 export function sttConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SttEnvConfig | undefined {
 	const provider = (env.STT_PROVIDER ?? '').trim()
 	if (!provider) return undefined
-	if (provider !== 'openai-compatible') {
+	if (provider !== 'openai-compatible' && provider !== 'deepgram') {
 		throw new SttError('config', `Unknown STT_PROVIDER: ${provider}`)
 	}
 	const timeoutMs = Number(env.STT_TIMEOUT_MS ?? 15_000)
 	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 120_000) {
 		throw new SttError('config', 'STT_TIMEOUT_MS must be between 500 and 120000')
 	}
+	const isDeepgram = provider === 'deepgram'
 	return {
 		provider,
-		apiKey: (env.STT_API_KEY ?? '').trim(),
-		baseUrl: (env.STT_BASE_URL ?? 'https://api.openai.com/v1').trim(),
-		model: (env.STT_MODEL ?? 'gpt-4o-mini-transcribe').trim(),
+		apiKey: (env.STT_API_KEY ?? (isDeepgram ? env.DEEPGRAM_API_KEY : '') ?? '').trim(),
+		baseUrl: (env.STT_BASE_URL ?? (isDeepgram ? 'https://api.deepgram.com/v1' : 'https://api.openai.com/v1')).trim(),
+		model: (env.STT_MODEL ?? (isDeepgram ? 'nova-3' : 'gpt-4o-mini-transcribe')).trim(),
 		language: env.STT_LANGUAGE?.trim() || undefined,
 		timeoutMs,
-		streaming: (env.STT_STREAMING ?? 'false').trim().toLowerCase() === 'true',
+		streaming: !isDeepgram && (env.STT_STREAMING ?? 'false').trim().toLowerCase() === 'true',
 		prompt: env.STT_PROMPT?.trim() || undefined
 	}
 }
 
 export function createSttProvider(config: SttEnvConfig, fetchImpl?: typeof fetch): TranscriptionProvider {
 	switch (config.provider) {
+		case 'deepgram':
+			return new DeepgramStt({
+				apiKey: config.apiKey,
+				baseUrl: config.baseUrl,
+				model: config.model,
+				language: config.language,
+				prompt: config.prompt,
+				timeoutMs: config.timeoutMs,
+				fetchImpl
+			})
 		case 'openai-compatible':
 			return new OpenAICompatibleStt({
 				apiKey: config.apiKey,

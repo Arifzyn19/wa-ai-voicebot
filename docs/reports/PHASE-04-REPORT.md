@@ -10,8 +10,9 @@
   - SSE streaming (`stream=true`, `transcript.text.delta` → `onPartial`, `transcript.text.done`) hanya untuk model `gpt-transcribe` / `gpt-4o-transcribe*`, sesuai dokumentasi OpenAI (whisper-1 tidak mendukung `stream`).
   - Timeout via `AbortSignal.timeout`, pembatalan via `AbortSignal.any` dengan signal panggilan.
   - Error payload dibatasi 200 karakter; API key tidak pernah dimasukkan ke pesan error/log.
+- `src/stt/providers/deepgram.ts` — `DeepgramStt`: POST `${STT_BASE_URL}/listen?model=nova-3&smart_format=true[&language=...][&keyterm=...]` dengan `Authorization: Token <key>`, `Content-Type: audio/wav`, body WAV dari `pcmToWav`; mengambil `results.channels[0].alternatives[0].transcript`. Streaming WebSocket belum dipakai; tiap utterance VAD dikirim sebagai satu request pre-recorded.
 - `src/stt/manager.ts` — `sttConfigFromEnv`, `createSttProvider`, `SttManager`:
-  - Env: `STT_PROVIDER` (kosong = nonaktif; hanya `openai-compatible`), `STT_API_KEY`, `STT_BASE_URL` (default `https://api.openai.com/v1`), `STT_MODEL` (default `gpt-4o-mini-transcribe`), `STT_LANGUAGE`, `STT_TIMEOUT_MS` (500–120000, default 15000), `STT_STREAMING`, `STT_PROMPT`.
+  - Env: `STT_PROVIDER` (kosong = nonaktif; `deepgram` atau `openai-compatible`), `STT_API_KEY` (untuk Deepgram boleh `DEEPGRAM_API_KEY`), `STT_BASE_URL` (default per provider: `https://api.deepgram.com/v1` / `https://api.openai.com/v1`), `STT_MODEL` (default `nova-3` / `gpt-4o-mini-transcribe`), `STT_LANGUAGE` (ISO-639-1 atau BCP-47 seperti `id`, `id-ID`), `STT_TIMEOUT_MS` (500–120000, default 15000), `STT_STREAMING` (hanya OpenAI-compatible), `STT_PROMPT` (Deepgram `keyterm` / OpenAI `prompt`).
   - Validasi audio kosong & batas ukuran (default 30 s), log hanya `provider: N chars` (teks transkrip tidak dicetak secara default agar ucapan pengguna tidak tersimpan).
 - `src/calls/manager.ts` — integrasi:
   - Setiap `utterance` dari VAD dikirim ke `SttManager.transcribe` secara asinkron; kegagalan STT di-log dengan kode dan **tidak** memutus panggilan (tone tetap jalan).
@@ -21,20 +22,22 @@
 
 ## File yang dibuat/diubah
 
-- Dibuat: `src/stt/types.ts`, `src/stt/wav.ts`, `src/stt/providers/openai-compatible.ts`, `src/stt/manager.ts`, `tests/stt.test.ts`, `docs/reports/PHASE-04-REPORT.md`
+- Dibuat: `src/stt/types.ts`, `src/stt/wav.ts`, `src/stt/providers/openai-compatible.ts`, `src/stt/providers/deepgram.ts`, `src/stt/manager.ts`, `tests/stt.test.ts`, `tests/deepgram-stt.test.ts`, `docs/reports/PHASE-04-REPORT.md`
 - Diubah: `src/calls/manager.ts`, `src/index.ts`, `.env.example`, `README.md`, `AGENTS.md`
 
 ## Dependency
 
-Tidak ada dependency baru; memakai `fetch`, `FormData`, `Blob`, `AbortSignal.any` bawaan Node 20+. Dokumentasi endpoint diverifikasi via Context7 (OpenAI API `/v1/audio/transcriptions`, Maret 2026: `stream` hanya untuk `gpt-transcribe`/`gpt-4o-transcribe*`).
+Tidak ada dependency baru; memakai `fetch`, `FormData`, `Blob`, `AbortSignal.any` bawaan Node 20+. Dokumentasi endpoint diverifikasi via Context7: OpenAI `/v1/audio/transcriptions` (`stream` hanya untuk `gpt-transcribe`/`gpt-4o-transcribe*`) dan Deepgram `/v1/listen` pre-recorded (`Authorization: Token`, `Content-Type: audio/wav`, `results.channels[0].alternatives[0].transcript`).
 
 ## Testing
 
-- `npm test` — 26 test, 0 gagal (6 test baru `tests/stt.test.ts` memakai server HTTP lokal, tanpa jaringan eksternal):
-  - header WAV, validasi config/env, multipart + auth + language + JSON response, SSE partial/done, HTTP 401, timeout, empty audio, oversize, abort, log char-count tanpa teks.
-  - Test Phase 00–03 tetap lulus.
+- `npm test` — 38 test, 0 gagal (6 test `tests/stt.test.ts` + 3 test `tests/deepgram-stt.test.ts`, semua memakai server HTTP lokal tanpa jaringan eksternal):
+  - OpenAI-compatible: header WAV, config/env, multipart + auth + language + JSON, SSE partial/done, HTTP 401, timeout, empty audio, oversize, abort, log char-count tanpa teks.
+  - Deepgram: config/env + `DEEPGRAM_API_KEY` fallback, `/v1/listen` query + Token auth + WAV body + ekstraksi transkrip, HTTP 401, timeout, response tanpa transkrip, empty audio, abort.
+  - Test Phase 00–03 dan 05–06 tetap lulus.
 - `npx tsc --noEmit` — PASS.
-- Boot smoke `npm run dev` (tanpa `STT_PROVIDER`): PASS, `opened connection to WA`, STT nonaktif tanpa error.
+- Boot smoke `npm run dev` (tanpa `STT_PROVIDER`): PASS, STT nonaktif tanpa error.
+- Boot smoke `STT_PROVIDER=deepgram STT_API_KEY=... STT_LANGUAGE=id`: PASS — log `STT enabled: provider=deepgram model=nova-3 streaming=false` dan `opened connection to WA` (tanpa memanggil API Deepgram).
 
 ## Hasil testing
 
@@ -52,7 +55,7 @@ Tidak ada dependency baru; memakai `fetch`, `FormData`, `Blob`, `AbortSignal.any
 
 ## Known limitations
 
-- Hanya satu provider nyata (`openai-compatible`). Provider lokal / custom HTTP lain belum ada; interface sudah disiapkan.
+- Dua provider nyata: `deepgram` (pre-recorded per utterance) dan `openai-compatible`. Deepgram WebSocket streaming belum diimplementasi; provider lokal/custom lain belum ada; interface sudah disiapkan.
 - Streaming bersifat partial-transcript per permintaan utterance (SSE dari provider), bukan streaming STT kontinu real-time per frame; VAD menentukan batas utterance.
 - Transkrip tidak dicetak di log secara default; belum diteruskan ke LLM (Phase 05).
 - Tanpa kredensial STT, bot tetap berjalan seperti Phase 03.
@@ -67,7 +70,7 @@ Tidak ada dependency baru; memakai `fetch`, `FormData`, `Blob`, `AbortSignal.any
 
 ## Remaining issues
 
-1. Isi `STT_PROVIDER=openai-compatible`, `STT_API_KEY`, `STT_LANGUAGE=id` (atau `en`) di `.env`, lalu uji panggilan nyata: bicara → log `STT openai-compatible: N chars`, coba `STT_STREAMING=true` dengan `gpt-4o-transcribe`, dan uji error (key salah/timeout) agar panggilan tetap hidup.
+1. Isi `STT_PROVIDER=deepgram` + `DEEPGRAM_API_KEY` (atau `STT_API_KEY`) + `STT_LANGUAGE=id-ID` di `.env`, lalu uji panggilan nyata: bicara → log `STT deepgram: N chars`; uji pula `openai-compatible` bila diperlukan, serta error (key salah/timeout) agar panggilan tetap hidup.
 2. Tambah provider lokal / custom HTTP bila diperlukan (Phase 10+/plugin).
 3. Lanjut Phase 05 (LLM) setelah bukti live STT tercatat.
 

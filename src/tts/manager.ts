@@ -1,8 +1,9 @@
 import { OpenAICompatibleTts } from './providers/openai-compatible.js'
+import { DeepgramTts } from './providers/deepgram.js'
 import { TtsError, type SynthesisOptions, type TtsProvider } from './types.js'
 
 export interface TtsEnvConfig {
-	provider: string
+	provider: 'openai-compatible' | 'deepgram'
 	apiKey: string
 	baseUrl: string
 	model: string
@@ -16,7 +17,7 @@ export interface TtsEnvConfig {
 export function ttsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TtsEnvConfig | undefined {
 	const provider = (env.TTS_PROVIDER ?? '').trim()
 	if (!provider) return undefined
-	if (provider !== 'openai-compatible') throw new TtsError('config', `Unknown TTS_PROVIDER: ${provider}`)
+	if (provider !== 'openai-compatible' && provider !== 'deepgram') throw new TtsError('config', `Unknown TTS_PROVIDER: ${provider}`)
 	const timeoutMs = Number(env.TTS_TIMEOUT_MS?.trim() || 15_000)
 	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 120_000) {
 		throw new TtsError('config', 'TTS_TIMEOUT_MS must be between 500 and 120000')
@@ -29,12 +30,13 @@ export function ttsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TtsEnvCo
 	if (!Number.isSafeInteger(maxChars) || maxChars < 50 || maxChars > 4_096) {
 		throw new TtsError('config', 'TTS_MAX_CHARS must be between 50 and 4096')
 	}
+	const isDeepgram = provider === 'deepgram'
 	return {
 		provider,
-		apiKey: env.TTS_API_KEY?.trim() || '',
-		baseUrl: env.TTS_BASE_URL?.trim() || 'https://api.openai.com/v1',
-		model: env.TTS_MODEL?.trim() || 'gpt-4o-mini-tts',
-		voice: env.TTS_VOICE?.trim() || 'alloy',
+		apiKey: env.TTS_API_KEY?.trim() || (isDeepgram ? env.DEEPGRAM_API_KEY?.trim() || env.STT_API_KEY?.trim() : '') || '',
+		baseUrl: env.TTS_BASE_URL?.trim() || (isDeepgram ? 'https://api.deepgram.com/v1' : 'https://api.openai.com/v1'),
+		model: env.TTS_MODEL?.trim() || (isDeepgram ? 'aura-2-thalia-en' : 'gpt-4o-mini-tts'),
+		voice: env.TTS_VOICE?.trim() || (isDeepgram ? 'aura-2-thalia-en' : 'alloy'),
 		speed,
 		timeoutMs,
 		maxChars
@@ -43,6 +45,14 @@ export function ttsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TtsEnvCo
 
 export function createTtsProvider(config: TtsEnvConfig, fetchImpl?: typeof fetch): TtsProvider {
 	switch (config.provider) {
+		case 'deepgram':
+			return new DeepgramTts({
+				apiKey: config.apiKey,
+				baseUrl: config.baseUrl,
+				model: config.model,
+				timeoutMs: config.timeoutMs,
+				fetchImpl
+			})
 		case 'openai-compatible':
 			return new OpenAICompatibleTts({
 				apiKey: config.apiKey,

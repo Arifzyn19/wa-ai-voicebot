@@ -1,6 +1,6 @@
 # Phase 06 — TTS Integration
 
-**Status: PARTIAL** — provider TTS OpenAI-compatible, konversi WAV→PCM, playback queue yang tidak pernah berhenti (RTP keepalive), dan integrasi STT→LLM→TTS selesai; 35 unit test + typecheck + boot smoke PASS. Belum ada kredensial AI di `.env`, jadi suara jawaban AI pada panggilan nyata belum terverifikasi.
+**Status: PARTIAL** — provider TTS **OpenAI-compatible** dan **Deepgram Aura** (`/v1/speak`), konversi WAV→PCM, playback queue endless (RTP keepalive), dan integrasi STT→LLM→TTS selesai; 50 unit test + typecheck + boot smoke PASS. TTS belum diuji pada panggilan nyata.
 
 ## Implementasi
 
@@ -8,8 +8,9 @@
 - `src/tts/audio.ts` — `wavToPcm`: parser RIFF/WAVE (fmt + data), downmix ke mono, resample linear ke 16 kHz; menolak format non-PCM.
 - `src/tts/providers/openai-compatible.ts` — POST `${TTS_BASE_URL}/audio/speech` JSON (`model`, `input`, `voice`, `response_format: 'wav'`, `speed`), Bearer auth, timeout + abort, konversi WAV→PCM.
 - `src/tts/queue.ts` — `QueuedPcmResource extends AudioResource`: `ended` selalu `false`, `readable` selalu `true`, mengeluarkan frame 60 ms dari antrean lalu **senyap endless** bila kosong; `enqueue(pcm)` & `clear()` untuk barge-in. Ini menjaga RTP tetap mengalir (menghentikan player memutus panggilan, lihat Phase 00).
+- `src/tts/providers/deepgram.ts` — `DeepgramTts`: POST `${TTS_BASE_URL}/speak?model=<aura>&encoding=linear16&container=wav&sample_rate=16000`, `Authorization: Token <key>`, body `{"text"}`, WAV→PCM via `wavToPcm`. Memakai kredensial Deepgram yang sama dengan STT ($200 free credit saat daftar, tanpa kartu kredit). Aura-2 hanya mendukung en/es/de/fr/nl/it/ja — **tidak ada Bahasa Indonesia**; untuk dev tes bahasa Indonesia pakai Google Cloud TTS (4M char/bulan gratis, `id-ID`) atau Piper/Kokoro lokal.
 - `src/tts/manager.ts` — `ttsConfigFromEnv`, `createTtsProvider`, `TtsManager` (batas panjang teks, log `TTS ... N PCM bytes` tanpa teks).
-  - Env: `TTS_PROVIDER` (kosong = nonaktif; `openai-compatible`), `TTS_API_KEY`, `TTS_BASE_URL`, `TTS_MODEL` (default `gpt-4o-mini-tts`), `TTS_VOICE` (default `alloy`), `TTS_SPEED` (0.25–4), `TTS_TIMEOUT_MS`, `TTS_MAX_CHARS` (50–4096, default 1000).
+  - Env: `TTS_PROVIDER` (kosong = nonaktif; `deepgram` atau `openai-compatible`), `TTS_API_KEY` (untuk Deepgram boleh `DEEPGRAM_API_KEY` / `STT_API_KEY`), `TTS_BASE_URL` (default per provider), `TTS_MODEL` (default `aura-2-thalia-en` / `gpt-4o-mini-tts`), `TTS_VOICE` (default `alloy`), `TTS_SPEED` (0.25–4), `TTS_TIMEOUT_MS`, `TTS_MAX_CHARS` (50–4096, default 1000).
   - Startup menolak `TTS_PROVIDER` tanpa `LLM_PROVIDER` + `STT_PROVIDER`.
 - `src/calls/manager.ts` — alur penuh per utterance saat TTS aktif:
   - Tunggu dalam keheningan (tone dihentikan, RTP tetap hidup) saat STT→LLM→TTS berjalan agar tone tidak masuk ke mic.
@@ -20,7 +21,7 @@
 
 ## File yang dibuat/diubah
 
-- Dibuat: `src/tts/types.ts`, `src/tts/audio.ts`, `src/tts/providers/openai-compatible.ts`, `src/tts/queue.ts`, `src/tts/manager.ts`, `tests/tts.test.ts`, `docs/reports/PHASE-06-REPORT.md`
+- Dibuat: `src/tts/types.ts`, `src/tts/audio.ts`, `src/tts/providers/openai-compatible.ts`, `src/tts/providers/deepgram.ts`, `src/tts/queue.ts`, `src/tts/manager.ts`, `tests/tts.test.ts`, `tests/deepgram-tts.test.ts`, `docs/reports/PHASE-06-REPORT.md`
 - Diubah: `src/calls/manager.ts`, `src/index.ts`, `.env.example`, `README.md`, `AGENTS.md`
 
 ## Dependency
@@ -29,9 +30,10 @@ Tidak ada dependency baru. Endpoint `/v1/audio/speech` diverifikasi via Context7
 
 ## Testing
 
-- `npm test` — 35 test, 0 gagal (5 test baru `tests/tts.test.ts` dengan HTTP server lokal): WAV↔PCM round-trip & resample, config validation, `/audio/speech` JSON+auth→PCM, HTTP 401 / timeout / empty / too-long / abort, `QueuedPcmResource` antrean + senyap + `clear()`. Test Phase 00–05 tetap lulus.
+- `npm test` — 50 test, 0 gagal (`tests/tts.test.ts` + 3 test `tests/deepgram-tts.test.ts`, server HTTP lokal): WAV↔PCM round-trip & resample, config validation, OpenAI `/audio/speech` JSON+auth→PCM, Deepgram `/v1/speak` Token+linear16 WAV→PCM, HTTP 401 / timeout / empty / too-long / abort, `QueuedPcmResource` antrean + senyap + `clear()`. Test lain tetap lulus.
 - `npx tsc --noEmit` — PASS.
-- Boot smoke tanpa kredensial AI: PASS (`opened connection to WA`, tidak ada error).
+- Boot smoke tanpa kredensial AI: PASS.
+- Boot smoke `STT_PROVIDER=deepgram` + `LLM_PROVIDER=openai-compatible` + `TTS_PROVIDER=deepgram`: PASS — `AI pipeline: STT=deepgram LLM=openai-compatible TTS=deepgram`.
 
 ## Known limitations
 
@@ -49,7 +51,7 @@ Tidak ada dependency baru. Endpoint `/v1/audio/speech` diverifikasi via Context7
 
 ## Remaining issues
 
-1. Isi `STT_*`, `LLM_*`, `TTS_*` di `.env`, lalu uji panggilan nyata: bicara → transkrip → jawaban LLM → suara AI terdengar; uji barge-in saat AI berbicara; catat log tersanitasi (tanpa nomor/token/audio).
+1. Isi `TTS_PROVIDER=deepgram` (memakai `DEEPGRAM_API_KEY` yang sudah ada) untuk dev tes cepat; untuk Bahasa Indonesia natural, siapkan provider `id-ID` (Google Cloud TTS gratis 4M char/bulan atau Piper/Kokoro lokal). Lalu uji panggilan nyata: sapaan → transkrip → jawaban LLM → suara AI terdengar; uji barge-in; catat log tersanitasi.
 2. Lanjut Phase 07 (real-time conversation: chunking, sapaan AI, latency & failure tuning).
 
 ## Acceptance criteria

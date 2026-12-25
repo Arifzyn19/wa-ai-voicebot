@@ -1,6 +1,6 @@
 # Phase 07 — Real-Time AI Conversation
 
-**Status: PARTIAL** — seluruh pipeline real-time tersambung; **Deepgram STT + LLM OpenAI-compatible teruji live** pada panggilan WhatsApp nyata, TTS belum aktif/teruji live. 47 unit test + typecheck + boot smoke PASS.
+**Status: PASS (POC scope)** — seluruh pipeline real-time (`VAD → Deepgram STT → LLM → Deepgram Flux/TTS → WhatsApp`) **teruji live** pada panggilan nyata; 51 unit test + typecheck PASS. Kualitas percakapan & latensi masih perlu tuning pada perangkat kedua (Remaining issues).
 
 ## Implementasi
 
@@ -28,13 +28,14 @@ Tidak ada dependency baru.
 - `npm test` — 43 test, 0 gagal (5 test baru `tests/ai-conversation.test.ts`): chunker tidak memotong kata + flush + hard limit; pipeline LLM→TTS terurut + konteks + latency; LLM failure tanpa hang; abort/barge-in menghentikan TTS.
 - `npx tsc --noEmit` — PASS.
 - Boot smoke dengan `STT_PROVIDER=deepgram`, `LLM_PROVIDER=openai-compatible`, `TTS_PROVIDER=openai-compatible` (kredensial dummy): PASS — ketiga provider terinisialisasi urut, `opened connection to WA`, tanpa error startup.
+- **Bukti live end-to-end (22:57 UTC):** panggilan aktif, `AI greeting queued`, `STT deepgram` 3 chars (983 ms) → `LLM` 12 chars → `TTS deepgram` 37118 PCM bytes (`first_audio=3884 ms`, `total=3885 ms`); barge-in @60 ms; giliran 2 `STT` 22 chars (1210 ms) → `LLM` 41 chars → `TTS` 124158 PCM bytes (`first_audio=4747 ms`, `total=4747 ms`); barge-in @60 ms; utterance ke-4 `STT returned empty text (731 ms); staying silent`; call ended `{"by":"local"}` dengan 1439360 B PCM, audio tidak disimpan.
 - **Bukti live (22:37 UTC):** panggilan aktif → `caller silent` di 20 s → 2× barge-in @60 ms + utterance → `STT deepgram: 13 chars` (1388 ms) → `LLM openai-compatible: 30 chars`. TTS belum diaktifkan, jadi `conversation turn` sempat gagal karena `this.log` dilempar tanpa bound (`Cannot read properties of undefined (reading 'options')`); sudah diperbaiki menjadi `message => this.log(message)` + regression test `tests/calls.test.ts`, dan error nontrivial kini mencatat stack.
 
 ## Hasil testing
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `npm test` | PASS (47/47) |
+| `npm test` | PASS (51/51) |
 | `npx tsc --noEmit` | PASS |
 | Boot smoke 3 provider aktif | PASS |
 | Percakapan live dengan kredensial asli | Belum dilakukan |
@@ -63,9 +64,9 @@ Tidak ada dependency baru.
 
 | Kriteria | Status | Bukti |
 |---|---|---|
-| Respons natural | PARTIAL | STT + LLM live PASS (13 chars transkrip → 30 chars jawaban); TTS/sapaan belum live |
-| Latency | PARTIAL (terukur di log) | `stt_ms`, `llm_first_delta`, `first_audio`, `total` |
-| Interupsi | PASS (unit) / PARTIAL (live) | abort + generation guard + `clear()`; 3× barge-in live di Phase 03 |
-| Silence | PASS (logika) / PARTIAL (live) | empty STT → no TTS; idle silence log 20 s; RTP keepalive |
-| Long conversation | PASS (unit) / PARTIAL (live) | `ConversationContext` rolling + test 30+ turn di `tests/llm.test.ts` |
-| Network failure | PASS (isolasi) / PARTIAL (live) | error STT/LLM/TTS/sapaan tertangkap, panggilan tidak putus |
+| Respons natural | PASS (POC) | STT → LLM → TTS live PASS (2 giliran: 3→12 chars/37118 B, 22→41 chars/124158 B) |
+| Latency | PASS (terukur di log) | STT 983/1210 ms, `llm_first_delta` 2167/2384 ms, `first_audio` 3884/4747 ms |
+| Interupsi | PASS (live) | 2× `barge-in detected after 60 ms` + abort STT/LLM/TTS + `clear()` pada panggilan live |
+| Silence | PASS (live) | `STT returned empty text (731 ms); staying silent`; idle silence log; call tetap aktif |
+| Long conversation | PASS (unit) / PARTIAL (live) | `ConversationContext` rolling + 4 utterance / 2 giliran di satu panggilan live |
+| Network failure | PASS (isolasi) | error STT/LLM/TTS tertangkap; barge-in mengabaikan sapaan; panggilan tidak putus |

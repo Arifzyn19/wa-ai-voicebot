@@ -36,7 +36,7 @@ test('ttsConfigFromEnv supports deepgram with shared Deepgram key and defaults',
 	assert.equal(cfg.provider, 'deepgram')
 	assert.equal(cfg.apiKey, 'dg-key')
 	assert.equal(cfg.baseUrl, 'https://api.deepgram.com/v1')
-	assert.equal(cfg.model, 'aura-2-thalia-en')
+	assert.equal(cfg.model, 'flux-dewi-id')
 	assert.equal(createTtsProvider(cfg).name, 'deepgram')
 })
 
@@ -54,11 +54,27 @@ test('Deepgram POST /v1/speak sends Token auth, linear16 WAV params and returns 
 		const header = Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: ${wav.length}\r\n\r\n`)
 		req.socket.end(Buffer.concat([header, wav]))
 	}, async baseUrl => {
-		const cfg = ttsConfigFromEnv({ TTS_PROVIDER: 'deepgram', TTS_API_KEY: 'dg-secret', TTS_BASE_URL: baseUrl })!
+		const cfg = ttsConfigFromEnv({ TTS_PROVIDER: 'deepgram', TTS_API_KEY: 'dg-secret', TTS_BASE_URL: baseUrl, TTS_MODEL: 'aura-2-thalia-en' })!
 		const manager = new TtsManager(createTtsProvider(cfg), cfg.maxChars, silentLog)
 		const out = await manager.synthesize('Halo, saya AI')
 		assert.deepEqual(out, pcm)
 		assert.match(logs.at(-1)!, /TTS deepgram: 1920 PCM bytes/)
+	})
+})
+
+test('Flux Indonesian model uses /v2/speak and returns PCM', async () => {
+	await withServer(async (req, body) => {
+		const url = new URL(req.url!, 'http://127.0.0.1')
+		assert.equal(url.pathname, '/v2/speak')
+		assert.equal(url.searchParams.get('model'), 'flux-dewi-id')
+		assert.equal(url.searchParams.get('encoding'), 'linear16')
+		assert.equal(JSON.parse(body.toString('utf8')).text, 'Halo, saya AI')
+		const wav = pcmToWav(pcm)
+		const header = Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: ${wav.length}\r\n\r\n`)
+		req.socket.end(Buffer.concat([header, wav]))
+	}, async baseUrl => {
+		const provider = new DeepgramTts({ apiKey: 'dg-secret', baseUrl, model: 'flux-dewi-id', timeoutMs: 2000 })
+		assert.deepEqual(await provider.synthesize('Halo, saya AI'), pcm)
 	})
 })
 

@@ -22,14 +22,16 @@ export class DeepgramTts implements TtsProvider {
 		if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 500) {
 			throw new TtsError('config', 'TTS_TIMEOUT_MS must be >= 500')
 		}
-		this.baseUrl = (options.baseUrl ?? 'https://api.deepgram.com/v1').replace(/\/$/, '')
-		this.model = options.model ?? 'aura-2-thalia-en'
+		// Accept either https://api.deepgram.com or https://api.deepgram.com/v1 as baseUrl.
+		this.baseUrl = (options.baseUrl ?? 'https://api.deepgram.com').replace(/\/$/, '').replace(/\/v1$/, '')
+		this.model = options.model ?? 'flux-dewi-id'
 		this.fetchImpl = options.fetchImpl ?? fetch
 	}
 
 	async synthesize(text: string, options: SynthesisOptions = {}): Promise<Buffer> {
 		if (!text.trim()) throw new TtsError('empty_text', 'Empty TTS text')
 		if (options.signal?.aborted) throw new TtsError('aborted', 'TTS request aborted')
+		const isFlux = this.model.startsWith('flux-')
 		const params = new URLSearchParams({
 			model: this.model,
 			encoding: 'linear16',
@@ -38,7 +40,8 @@ export class DeepgramTts implements TtsProvider {
 		})
 		const timeout = AbortSignal.timeout(this.options.timeoutMs)
 		const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
-		const url = `${this.baseUrl}/speak?${params.toString()}`
+		// Aura voices use /v1/speak; Flux voices (including Indonesian) require /v2/speak.
+		const url = `${this.baseUrl}${isFlux ? '/v2/speak' : '/v1/speak'}?${params.toString()}`
 		let response: Response
 		try {
 			response = await this.fetchImpl(url, {
@@ -60,6 +63,7 @@ export class DeepgramTts implements TtsProvider {
 		try {
 			bytes = Buffer.from(await response.arrayBuffer())
 		} catch (error) {
+			if (options.signal?.aborted) throw new TtsError('aborted', 'TTS request aborted')
 			if (timeout.aborted) throw new TtsError('timeout', 'Deepgram TTS download timed out')
 			throw new TtsError('network', `Deepgram TTS download failed: ${(error as Error).message}`)
 		}

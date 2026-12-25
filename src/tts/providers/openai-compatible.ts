@@ -63,6 +63,7 @@ export class OpenAICompatibleTts implements TtsProvider {
 		try {
 			bytes = Buffer.from(await response.arrayBuffer())
 		} catch (error) {
+			if (options.signal?.aborted) throw new TtsError('aborted', 'TTS request aborted')
 			if (timeout.aborted) throw new TtsError('timeout', 'TTS download timed out')
 			throw new TtsError('network', `TTS download failed: ${(error as Error).message}`)
 		}

@@ -1,6 +1,6 @@
 # Phase 06 — TTS Integration
 
-**Status: PARTIAL** — provider TTS **OpenAI-compatible** dan **Deepgram Aura** (`/v1/speak`), konversi WAV→PCM, playback queue endless (RTP keepalive), dan integrasi STT→LLM→TTS selesai; 50 unit test + typecheck PASS; **Deepgram Aura live API terverifikasi** (`92158 PCM bytes = 2.88 s`), belum uji sapaan/jawaban terdengar pada panggilan nyata.
+**Status: PASS (POC scope)** — provider TTS **OpenAI-compatible** dan **Deepgram** (`/v1/speak` Aura + `/v2/speak` Flux termasuk **Bahasa Indonesia** `flux-dewi-id`), konversi WAV→PCM (termasuk WAV streaming placeholder), playback queue endless (RTP keepalive), dan integrasi STT→LLM→TTS selesai; 51 unit test + typecheck PASS; **live API Aura & Flux-ID terverifikasi** dan **panggilan nyata menghasilkan audio TTS** (37118 & 124158 PCM bytes).
 
 ## Implementasi
 
@@ -9,7 +9,7 @@
 - `src/tts/providers/openai-compatible.ts` — POST `${TTS_BASE_URL}/audio/speech` JSON (`model`, `input`, `voice`, `response_format: 'wav'`, `speed`), Bearer auth, timeout + abort, konversi WAV→PCM.
 - `src/tts/queue.ts` — `QueuedPcmResource extends AudioResource`: `ended` selalu `false`, `readable` selalu `true`, mengeluarkan frame 60 ms dari antrean lalu **senyap endless** bila kosong; `enqueue(pcm)` & `clear()` untuk barge-in. Ini menjaga RTP tetap mengalir (menghentikan player memutus panggilan, lihat Phase 00).
 - `src/tts/audio.ts` — `wavToPcm` kini menerima WAV streaming dengan placeholder `data` size `0x7fff0000` (Deepgram `/v1/speak` memakai chunked transfer); ukuran data di-clamp ke byte yang diterima.
-- `src/tts/providers/deepgram.ts` — `DeepgramTts`: POST `${TTS_BASE_URL}/speak?model=<aura>&encoding=linear16&container=wav&sample_rate=16000`, `Authorization: Token <key>`, body `{"text"}`, WAV→PCM via `wavToPcm`. Memakai kredensial Deepgram yang sama dengan STT ($200 free credit saat daftar, tanpa kartu kredit). Aura-2 hanya mendukung en/es/de/fr/nl/it/ja — **tidak ada Bahasa Indonesia**; untuk dev tes bahasa Indonesia pakai Google Cloud TTS (4M char/bulan gratis, `id-ID`) atau Piper/Kokoro lokal.
+- `src/tts/providers/deepgram.ts` — `DeepgramTts`: POST `${TTS_BASE_URL}/speak?model=<aura>&encoding=linear16&container=wav&sample_rate=16000`, `Authorization: Token <key>`, body `{"text"}`, WAV→PCM via `wavToPcm`. Model `flux-*` otomatis memakai `/v2/speak` (default `flux-dewi-id`, Bahasa Indonesia; lain: `flux-fajar-id`, `flux-fitri-id`, `flux-rizky-id`, `flux-teguh-id`), model `aura-*` memakai `/v1/speak` (en/es/de/fr/nl/it/ja). Memakai kredensial Deepgram yang sama dengan STT ($200 free credit saat daftar, tanpa kartu kredit). Catatan: Flux Bahasa Indonesia masih Early Access tanpa text normalization — angka/tanggal sebaiknya ditulis dalam kata.
 - `src/tts/manager.ts` — `ttsConfigFromEnv`, `createTtsProvider`, `TtsManager` (batas panjang teks, log `TTS ... N PCM bytes` tanpa teks).
   - Env: `TTS_PROVIDER` (kosong = nonaktif; `deepgram` atau `openai-compatible`), `TTS_API_KEY` (untuk Deepgram boleh `DEEPGRAM_API_KEY` / `STT_API_KEY`), `TTS_BASE_URL` (default per provider), `TTS_MODEL` (default `aura-2-thalia-en` / `gpt-4o-mini-tts`), `TTS_VOICE` (default `alloy`), `TTS_SPEED` (0.25–4), `TTS_TIMEOUT_MS`, `TTS_MAX_CHARS` (50–4096, default 1000).
   - Startup menolak `TTS_PROVIDER` tanpa `LLM_PROVIDER` + `STT_PROVIDER`.

@@ -40,7 +40,7 @@ if (llmConfig) console.log(`LLM enabled: provider=${llmConfig.provider} model=${
 const ttsConfig = ttsConfigFromEnv()
 if (ttsConfig && !llmConfig) throw new Error('TTS_PROVIDER requires LLM_PROVIDER and STT_PROVIDER to be enabled')
 const tts = ttsConfig ? new TtsManager(createTtsProvider(ttsConfig), ttsConfig.maxChars) : undefined
-if (ttsConfig) console.log(`TTS enabled: provider=${ttsConfig.provider} model=${ttsConfig.model} voice=${ttsConfig.voice}`)
+if (ttsConfig) console.log(`TTS enabled: provider=${ttsConfig.provider} model=${ttsConfig.model} voice=${ttsConfig.provider === 'deepgram' ? ttsConfig.model : ttsConfig.voice}`)
 
 await mkdir(authDir, { recursive: true, mode: 0o700 })
 await chmod(authDir, 0o700)

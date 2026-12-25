@@ -33,7 +33,9 @@ export function ttsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TtsEnvCo
 	const isDeepgram = provider === 'deepgram'
 	return {
 		provider,
-		apiKey: env.TTS_API_KEY?.trim() || (isDeepgram ? env.DEEPGRAM_API_KEY?.trim() || env.STT_API_KEY?.trim() : '') || '',
+		apiKey: isDeepgram
+			? env.DEEPGRAM_API_KEY?.trim() || env.STT_API_KEY?.trim() || env.TTS_API_KEY?.trim() || ''
+			: env.TTS_API_KEY?.trim() || '',
 		baseUrl: env.TTS_BASE_URL?.trim() || (isDeepgram ? 'https://api.deepgram.com/v1' : 'https://api.openai.com/v1'),
 		model: env.TTS_MODEL?.trim() || (isDeepgram ? 'aura-2-thalia-en' : 'gpt-4o-mini-tts'),
 		voice: env.TTS_VOICE?.trim() || (isDeepgram ? 'aura-2-thalia-en' : 'alloy'),

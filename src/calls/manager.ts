@@ -136,7 +136,7 @@ export class VoiceCallService {
 				tts: this.options.tts,
 				userText: text,
 				signal,
-				log: this.log,
+				log: message => this.log(message),
 				onAudio: chunk => enqueueAudio(chunk, gen, signal)
 			})
 		}
@@ -176,7 +176,10 @@ export class VoiceCallService {
 						if (error instanceof SttError && error.code === 'aborted') return
 						if (error instanceof LlmError && error.code === 'aborted') return
 						if (error instanceof TtsError && error.code === 'aborted') return
-						this.log(`AI pipeline failed: ${(error as Error).message}`)
+						const detail = error instanceof Error && !(error instanceof SttError || error instanceof LlmError || error instanceof TtsError)
+							? (error.stack ?? error.message)
+							: (error as Error).message
+						this.log(`AI pipeline failed: ${detail}`)
 					})
 				}
 			}

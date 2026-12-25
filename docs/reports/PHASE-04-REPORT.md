@@ -70,7 +70,7 @@ Tidak ada dependency baru; memakai `fetch`, `FormData`, `Blob`, `AbortSignal.any
 
 ## Remaining issues
 
-1. Isi `STT_PROVIDER=deepgram` + `DEEPGRAM_API_KEY` (atau `STT_API_KEY`) + `STT_LANGUAGE=id-ID` di `.env`, lalu uji panggilan nyata: bicara → log `STT deepgram: N chars`; uji pula `openai-compatible` bila diperlukan, serta error (key salah/timeout) agar panggilan tetap hidup.
+1. Uji dengan `STT_LANGUAGE=id-ID` secara eksplisit (log live di atas memakai `STT_LANGUAGE` kosong) dan bandingkan akurasi Bahasa Indonesia; uji pula error/timeout Deepgram pada panggilan nyata.
 2. Tambah provider lokal / custom HTTP bila diperlukan (Phase 10+/plugin).
 3. Lanjut Phase 05 (LLM) setelah bukti live STT tercatat.
 

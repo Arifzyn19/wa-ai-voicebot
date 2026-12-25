@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import test from 'node:test'
-import { CallStatus, type Call, type CallManager, type IncomingCall } from 'baileys-voip'
+import { CallStatus, FRAME_SAMPLES, type Call, type CallManager, type IncomingCall } from 'baileys-voip'
 import { VoiceCallService } from '../src/calls/manager.js'
+import { SttManager } from '../src/stt/manager.js'
+import type { LlmManager } from '../src/ai/llm.js'
 
 function createFakeCall() {
 	const call = new EventEmitter() as EventEmitter & Record<string, unknown>
@@ -114,4 +116,29 @@ test('incoming call is accepted, counts received PCM in memory, and hangup clear
 	assert.equal(active.state.hangupCalls, 1)
 	await tick(10)
 	assert.equal(service.active, undefined)
+})
+
+test('STT → LLM turn completes with custom log callback (no unbound this.log)', async () => {
+	const { manager } = fakeManager()
+	const logs: string[] = []
+	const stt = new SttManager({
+		provider: { name: 'fake-stt', supportsStreaming: false, transcribe: async () => 'halo' },
+		log: () => {}
+	})
+	const llm = { provider: { name: 'fake-llm' }, complete: async () => 'Halo, saya AI' } as unknown as LlmManager
+	const service = new VoiceCallService(manager, {
+		...opts, stt, llm, log: m => { logs.push(m) }
+	})
+	await service.place('14155550123')
+	await tick(30)
+	const active = service.active!
+	const receiver = (active.call as unknown as { receiver: { subscribe: () => PassThrough } }).receiver.subscribe()
+	const voiced = Buffer.alloc(FRAME_SAMPLES * 2)
+	for (let i = 0; i < FRAME_SAMPLES; i++) voiced.writeInt16LE(Math.round(Math.sin(i * 0.1) * 0.2 * 32767), i * 2)
+	receiver.write(Buffer.concat(Array.from({ length: 5 }, () => voiced)))
+	receiver.write(Buffer.concat(Array.from({ length: 10 }, () => Buffer.alloc(FRAME_SAMPLES * 2))))
+	await tick(50)
+	assert.ok(logs.some(m => m.startsWith('STT transcript ready')))
+	assert.ok(logs.some(m => m.startsWith('conversation turn: reply 13 chars')), logs.join('\n'))
+	assert.ok(!logs.some(m => m.startsWith('AI pipeline failed')))
 })

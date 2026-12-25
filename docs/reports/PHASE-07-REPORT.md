@@ -1,6 +1,6 @@
 # Phase 07 — Real-Time AI Conversation
 
-**Status: PARTIAL** — seluruh pipeline real-time tersambung (sapaan AI, streaming LLM → chunking kalimat → TTS inkremental → playback, barge-in + generation guard, metrik latency, silence handling, isolasi error jaringan); 43 unit test + typecheck + boot smoke dengan ketiga provider aktif PASS. Belum ada uji panggilan nyata dengan kredensial AI asli, jadi kualitas percakapan/latensi end-to-end belum terukur di perangkat.
+**Status: PARTIAL** — seluruh pipeline real-time tersambung; **Deepgram STT + LLM OpenAI-compatible teruji live** pada panggilan WhatsApp nyata, TTS belum aktif/teruji live. 47 unit test + typecheck + boot smoke PASS.
 
 ## Implementasi
 
@@ -28,12 +28,13 @@ Tidak ada dependency baru.
 - `npm test` — 43 test, 0 gagal (5 test baru `tests/ai-conversation.test.ts`): chunker tidak memotong kata + flush + hard limit; pipeline LLM→TTS terurut + konteks + latency; LLM failure tanpa hang; abort/barge-in menghentikan TTS.
 - `npx tsc --noEmit` — PASS.
 - Boot smoke dengan `STT_PROVIDER=deepgram`, `LLM_PROVIDER=openai-compatible`, `TTS_PROVIDER=openai-compatible` (kredensial dummy): PASS — ketiga provider terinisialisasi urut, `opened connection to WA`, tanpa error startup.
+- **Bukti live (22:37 UTC):** panggilan aktif → `caller silent` di 20 s → 2× barge-in @60 ms + utterance → `STT deepgram: 13 chars` (1388 ms) → `LLM openai-compatible: 30 chars`. TTS belum diaktifkan, jadi `conversation turn` sempat gagal karena `this.log` dilempar tanpa bound (`Cannot read properties of undefined (reading 'options')`); sudah diperbaiki menjadi `message => this.log(message)` + regression test `tests/calls.test.ts`, dan error nontrivial kini mencatat stack.
 
 ## Hasil testing
 
 | Pemeriksaan | Hasil |
 |---|---|
-| `npm test` | PASS (43/43) |
+| `npm test` | PASS (47/47) |
 | `npx tsc --noEmit` | PASS |
 | Boot smoke 3 provider aktif | PASS |
 | Percakapan live dengan kredensial asli | Belum dilakukan |
@@ -62,7 +63,7 @@ Tidak ada dependency baru.
 
 | Kriteria | Status | Bukti |
 |---|---|---|
-| Respons natural | PARTIAL | pipeline + sapaan AI + chunking terpasang; belum uji kualitas live |
+| Respons natural | PARTIAL | STT + LLM live PASS (13 chars transkrip → 30 chars jawaban); TTS/sapaan belum live |
 | Latency | PARTIAL (terukur di log) | `stt_ms`, `llm_first_delta`, `first_audio`, `total` |
 | Interupsi | PASS (unit) / PARTIAL (live) | abort + generation guard + `clear()`; 3× barge-in live di Phase 03 |
 | Silence | PASS (logika) / PARTIAL (live) | empty STT → no TTS; idle silence log 20 s; RTP keepalive |

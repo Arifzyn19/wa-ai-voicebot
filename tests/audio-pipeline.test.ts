@@ -31,7 +31,8 @@ test('Vad emits speechStart after start frames and closes utterance after silenc
 	assert.ok(utterance.pcm.length >= FRAME_SAMPLES * 2 * 3)
 	assert.equal(utterance.startedAt, 1000)
 	assert.equal(utterance.endedAt, 1940)
-	assert.equal(utterance.durationMs, 940)
+	assert.equal(utterance.durationMs, 360)
+	assert.equal(utterance.pcm.length, 6 * 1920)
 	assert.equal(vad.isSpeaking, false)
 })
 

@@ -1,6 +1,6 @@
 # Phase 03 — Audio Pipeline
 
-**Status: PARTIAL** — pipeline audio (VAD, buffering, barge-in, metrik latency) terimplementasi, unit test + typecheck PASS, dan terpasang di `VoiceCallService`. Belum ada bukti live pasca-integrasi; penghentian audio nyata (TTS) baru ada di Phase 06 sehingga interupsi saat ini membungkam tone dengan resource senyap endless dan melanjutkan tone setelah utterance selesai.
+**Status: PASS (POC scope)** — pipeline audio (VAD, buffering, barge-in, metrik latency) terimplementasi, unit test + typecheck PASS, dan **terbukti pada panggilan WhatsApp nyata**: barge-in terdeteksi 3× berturut-turut với latency 60 ms, 3 utterance tertangkap, tone tetap jalan setelah tiap interupsi, panggilan tetap aktif. Penghentian respons AI belum ada (TTS masuk Phase 06); saat ini interupsi membungkam tone dengan resource senyap endless lalu melanjutkannya.
 
 ## Implementasi
 
@@ -19,6 +19,7 @@
   - Saat utterance selesai: log `utterance captured: N bytes, M ms (not stored)`, tone dilanjutkan sampai AI tersedia.
   - Stats pipeline dicetak di log akhir panggilan.
 - `src/audio/frames.ts` — bug perbaikan: `FrameSplitter` sekarang benar-benar men-decode frame (sebelumnya length 0 sehingga frame bernilai nol); test pipeline menangkapnya.
+- `src/audio/vad.ts` — perbaikan dari bukti live: `durationMs` utterance dihitung dari panjang PCM (`bytes / (SAMPLE_RATE*2) * 1000`), bukan selisih wall-clock antar chunk, karena receiver dapat mengirim chunk berisi banyak frame sekaligus (log live awal menunjukkan 24960 B tapi 299 ms; setelah perbaikan menjadi 780 ms).
 
 ## File yang dibuat/diubah
 
@@ -44,11 +45,15 @@ Tidak ada dependency baru. VAD murni energi/RMS, tanpa model.
 | `npm test` | PASS (20/20) |
 | `npx tsc --noEmit` | PASS |
 | Boot smoke `npm run dev` | PASS dengan catatan konflik sesi sementara |
-| Uji panggilan live dengan VAD | Belum dilakukan |
+| Uji panggilan live dengan VAD | PASS — 3 barge-in + 3 utterance pada panggilan nyata |
 
 ## Bukti eksekusi
 
-- Hanya unit test dan boot smoke. Belum ada bukti audio nyata melewati VAD/barge-in di panggilan WhatsApp.
+- Log live (panggilan nyata, sesi tersimpan dipakai ulang):
+  - `opened connection to WA`, `call ...: connecting -> active`, `continuous test tone playing; incoming PCM counted only, never recorded`.
+  - 3× `playback interrupted` + `barge-in detected after 60 ms` + `utterance captured` (24960 B, 53760 B, 59520 B pada log sebelum perbaikan durasi; sesuai 780 ms / 1680 ms / 1860 ms PCM), lalu `tone resumed` tiap kali. Panggilan tetap aktif sampai log berakhir.
+  - Satu warning `mlow: dropping out-of-operating-point frame #1 (frame_ms=10)` muncul, tidak mengganggu deteksi maupun kelanjutan panggilan.
+  - Konflik `Stream Errored (conflict)` dari PID lama (3359583) terjadi saat PID baru (3371046) mengambil alih sesi; perilaku reconnect normal.
 - Phase 00 tetap menjadi bukti transport audio dua arah.
 
 ## Known limitations
@@ -67,9 +72,9 @@ Tidak ada dependency baru. VAD murni energi/RMS, tanpa model.
 
 ## Remaining issues
 
-1. Uji panggilan nyata: pastikan log `utterance captured` muncul saat bicara, barge-in terdeteksi saat menyela tone, dan panggilan tetap hidup (RTP tidak putus).
-2. Ukur noise floor nyata dan sesuaikan `speechThreshold`/`silenceFrames` bila perlu.
-3. Lanjut Phase 04 (STT) setelah verifikasi live.
+1. Ulangi satu panggilan dengan build pasca-perbaikan `durationMs` untuk mengonfirmasi durasi log sama dengan byte PCM (perbaikan sudah lolos unit test).
+2. Ukur noise floor nyata di lingkungan berisik dan sesuaikan `speechThreshold`/`silenceFrames` bila perlu.
+3. Lanjut Phase 04 (STT).
 
 ## Acceptance criteria
 
@@ -79,7 +84,7 @@ Tidak ada dependency baru. VAD murni energi/RMS, tanpa model.
 | VAD | PASS | `src/audio/vad.ts`, unit test |
 | Buffer management | PASS | buffer utterance + cap ukuran; unit test |
 | Audio streaming | PASS | `AudioPipeline.push` chunk arbitrer dari receiver; unit test |
-| Interruption detection | PASS (deteksi) / PARTIAL (playback nyata) | unit test barge-in; playback TTS belum ada |
-| Latency measurement | PASS (deteksi barge-in) | `bargeInLatencyMs`; unit test |
+| Interruption detection | PASS (deteksi) / PARTIAL (playback nyata) | 3× barge-in 60 ms + `playback interrupted` di panggilan nyata; playback TTS belum ada |
+| Latency measurement | PASS (deteksi barge-in) | `barge-in detected after 60 ms` ×3 di panggilan nyata; unit test |
 
-Phase 04 belum dimulai sampai Remaining issues 1–2 selesai.
+Phase 04 (STT) siap dimulai; penghentian respons AI nyata menyusul di Phase 06/07 saat TTS terpasang.

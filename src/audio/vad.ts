@@ -62,10 +62,12 @@ export class Vad {
 		if (this.silentRun >= this.opts.silenceFrames || this.utteranceBytes >= this.opts.maxUtteranceBytes) {
 			const endedAt = now - this.silentRun * FRAME_MS
 			const pcm = Buffer.concat(this.utterance)
+			// Derive duration from PCM length: receiver chunks may batch multiple frames, so wall-clock now is not per-frame.
+			const durationMs = Math.round((pcm.length / (SAMPLE_RATE * 2)) * 1000)
 			events.push({
 				type: 'utterance',
 				pcm,
-				durationMs: Math.max(0, endedAt - this.startedAt),
+				durationMs,
 				startedAt: this.startedAt,
 				endedAt
 			})

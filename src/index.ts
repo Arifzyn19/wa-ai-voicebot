@@ -115,7 +115,9 @@ async function connect(): Promise<void> {
 		if (connection === 'open') {
 			connected = true
 			selfNumber = digitsFromJid(sock.user?.id)
-			console.log('WhatsApp connected. POC only: consented allowlist, audible test tone, no AI or recording.')
+			console.log(tts
+				? 'WhatsApp connected. AI voice conversation active (consented allowlist; no audio recording).'
+				: 'WhatsApp connected. POC only: consented allowlist, audible test tone, no AI or recording.')
 			if (outgoingNumber && !outgoingStarted) {
 				outgoingStarted = true
 				void callService.place(outgoingNumber).catch(error => console.error('outgoing call failed:', error))

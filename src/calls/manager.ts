@@ -11,6 +11,7 @@ import { AudioPipeline } from '../audio/pipeline.js'
 import type { SttManager } from '../stt/manager.js'
 import { SttError } from '../stt/types.js'
 import { ConversationContext } from '../ai/context.js'
+import { runConversationTurn } from '../ai/conversation.js'
 import { DEFAULT_SYSTEM_PROMPT, type LlmManager } from '../ai/llm.js'
 import { LlmError } from '../ai/types.js'
 import type { TtsManager } from '../tts/manager.js'
@@ -33,6 +34,8 @@ export interface CallServiceOptions {
 	tts?: TtsManager
 	/** System prompt for the per-call conversation context. */
 	systemPrompt?: string
+	/** Opening spoken by TTS at call start so the caller knows they are talking to an AI. */
+	greeting?: string
 	log?: (message: string) => void
 }
 
@@ -97,31 +100,52 @@ export class VoiceCallService {
 		const ttsResource = new QueuedPcmResource()
 		let botSpeaking = false
 		let aiController: AbortController | undefined
+		let generation = 0
+		let silenceLogged = false
 		const context = this.options.llm
 			? new ConversationContext({ systemPrompt: this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT })
 			: undefined
+		const silenceTimer = setTimeout(() => {
+			if (!silenceLogged) {
+				silenceLogged = true
+				this.log('caller silent: no speech detected; awaiting input (RTP keepalive active)')
+			}
+		}, 20_000)
 
-		const handleUtterance = async (pcm: Buffer, signal: AbortSignal): Promise<void> => {
-			if (!this.options.stt) return
-			const text = await this.options.stt.transcribe(pcm, { signal })
-			if (!text) return
-			if (!this.options.llm || !context) return
-			context.add('user', text)
-			const reply = await this.options.llm.complete(context.messages(), { signal })
-			if (!reply) return
-			context.add('assistant', reply)
-			if (!this.options.tts || signal.aborted) return
-			const ttsPcm = await this.options.tts.synthesize(reply, { signal })
-			if (signal.aborted) return
-			ttsResource.enqueue(ttsPcm)
+		const enqueueAudio = (pcm: Buffer, gen: number, signal: AbortSignal): void => {
+			if (signal.aborted || gen !== generation) return
+			ttsResource.enqueue(pcm)
 			botSpeaking = true
 			player.play(ttsResource)
+		}
+
+		const handleUtterance = async (pcm: Buffer, signal: AbortSignal, gen: number): Promise<void> => {
+			if (!this.options.stt) return
+			const sttStartedAt = Date.now()
+			const text = await this.options.stt.transcribe(pcm, { signal })
+			if (!text) {
+				this.log(`STT returned empty text (${Date.now() - sttStartedAt} ms); staying silent`)
+				return
+			}
+			this.log(`STT transcript ready in ${Date.now() - sttStartedAt} ms (${text.length} chars)`)
+			if (!this.options.llm || !context || signal.aborted || gen !== generation) return
+			context.add('user', text)
+			await runConversationTurn({
+				context,
+				llm: this.options.llm,
+				tts: this.options.tts,
+				userText: text,
+				signal,
+				log: this.log,
+				onAudio: chunk => enqueueAudio(chunk, gen, signal)
+			})
 		}
 
 		const pipeline = new AudioPipeline({
 			isBotSpeaking: () => botSpeaking,
 			onSpeechStart: () => {
 				// Cancel in-flight STT/LLM/TTS so stale audio or responses do not enter the next turn.
+				generation++
 				aiController?.abort()
 				aiController = undefined
 			},
@@ -134,6 +158,9 @@ export class VoiceCallService {
 				this.log('playback interrupted')
 			},
 			onUtterance: utterance => {
+				silenceLogged = true
+				clearTimeout(silenceTimer)
+				const gen = ++generation
 				if (this.options.tts) {
 					// Listen in silence so the test tone does not bleed into the caller's speech.
 					botSpeaking = false
@@ -145,7 +172,7 @@ export class VoiceCallService {
 				this.log(`utterance captured: ${utterance.pcm.length} bytes, ${utterance.durationMs} ms (not stored)`)
 				if (this.options.stt) {
 					aiController = new AbortController()
-					void handleUtterance(utterance.pcm, aiController.signal).catch(error => {
+					void handleUtterance(utterance.pcm, aiController.signal, gen).catch(error => {
 						if (error instanceof SttError && error.code === 'aborted') return
 						if (error instanceof LlmError && error.code === 'aborted') return
 						if (error instanceof TtsError && error.code === 'aborted') return
@@ -159,6 +186,8 @@ export class VoiceCallService {
 		call.on('stateChange', (from, to) => this.log(`call ${call.id}: ${from.status} -> ${to.status}`))
 		call.once(CallStatus.Ended, (_previous, endedState) => {
 			clearTimeout(timeout)
+			clearTimeout(silenceTimer)
+			generation++
 			player.stop()
 			receiver?.destroy()
 			pipeline.reset()
@@ -178,11 +207,24 @@ export class VoiceCallService {
 			})
 			receiver.on('error', error => this.log(`incoming audio stream failed: ${error.message}`))
 			call.subscribe(player)
-			botSpeaking = !this.options.tts
-			player.play(this.options.tts ? new LiveTone(440, 0) : new LiveTone())
-			this.log(this.options.tts
-				? 'waiting for speech; incoming PCM counted only, never recorded'
-				: 'continuous test tone playing; incoming PCM counted only, never recorded')
+			if (this.options.tts) {
+				botSpeaking = false
+				player.play(new LiveTone(440, 0))
+				const greeting = this.options.greeting ?? 'Halo, saya asisten AI. Silakan bicara, saya mendengarkan.'
+				const greetingController = new AbortController()
+				aiController = greetingController
+				void this.options.tts.synthesize(greeting, { signal: greetingController.signal }).then(pcm => {
+					enqueueAudio(pcm, generation, greetingController.signal)
+				}).catch(error => {
+					if (error instanceof TtsError && error.code === 'aborted') return
+					this.log(`greeting TTS failed: ${(error as Error).message}`)
+				})
+				this.log('AI greeting queued; waiting for speech (incoming PCM counted only, never recorded)')
+			} else {
+				botSpeaking = true
+				player.play(new LiveTone())
+				this.log('continuous test tone playing; incoming PCM counted only, never recorded')
+			}
 		} catch (error) {
 			clearTimeout(timeout)
 			await call.hangup().catch(() => {})

@@ -16,6 +16,7 @@ Run `npm test` and `npx tsc --noEmit` after changes. Both currently pass.
 
 ## Gotchas
 
+- Free dev LLM: Google AI Studio OpenAI-compatible (`LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, `LLM_MODEL=gemini-3.1-flash-lite`; `gemini-3.8-flash` sometimes 503 `UNAVAILABLE` under high demand). `OpenAICompatibleLlm` retries once on 429/502/503/504.
 - Utterance `durationMs` is derived from PCM length, not wall-clock chunk timestamps: receiver can batch multiple 60 ms frames per chunk.
 - Deepgram TTS chooses `/v2/speak` for `flux-*` models (Indonesian: `flux-dewi-id`, `flux-fajar-id`, `flux-fitri-id`, `flux-rizky-id`, `flux-teguh-id`) and `/v1/speak` for `aura-*`. Deepgram streams WAV with placeholder `data` size `0x7fff0000`; `wavToPcm` clamps to received bytes.
 - AI pipeline is off by default: enable in order `STT_PROVIDER` → `LLM_PROVIDER` → `TTS_PROVIDER` (startup rejects skipping a prerequisite). Speech path: greeting TTS on answer → VAD utterance → STT → streaming LLM + `TextChunker` (sentence/word boundaries) → ordered incremental TTS → `QueuedPcmResource` (endless silence when empty, so RTP never stops). Barge-in bumps `generation`, aborts STT/LLM/TTS and clears the queue so late chunks are dropped; latency logged per turn.

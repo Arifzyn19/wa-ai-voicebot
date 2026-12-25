@@ -34,19 +34,30 @@ export class OpenAICompatibleLlm implements LlmProvider {
 		const timeout = AbortSignal.timeout(this.options.timeoutMs)
 		const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
 		const url = `${this.options.baseUrl.replace(/\/$/, '')}/chat/completions`
-		let response: Response
-		try {
-			response = await this.fetchImpl(url, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.options.apiKey}` },
-				body: JSON.stringify(body),
-				signal
-			})
-		} catch (error) {
-			if (options.signal?.aborted || (signal.aborted && !timeout.aborted)) throw new LlmError('aborted', 'LLM request aborted')
-			if (timeout.aborted) throw new LlmError('timeout', `LLM timed out after ${this.options.timeoutMs} ms`)
-			throw new LlmError('network', `LLM network error: ${(error as Error).message}`)
+		let response: Response | undefined
+		for (let attempt = 0; attempt < 2; attempt++) {
+			try {
+				response = await this.fetchImpl(url, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.options.apiKey}` },
+					body: JSON.stringify(body),
+					signal
+				})
+			} catch (error) {
+				if (options.signal?.aborted || (signal.aborted && !timeout.aborted)) throw new LlmError('aborted', 'LLM request aborted')
+				if (timeout.aborted) throw new LlmError('timeout', `LLM timed out after ${this.options.timeoutMs} ms`)
+				throw new LlmError('network', `LLM network error: ${(error as Error).message}`)
+			}
+			if (response.ok) break
+			if (attempt === 0 && [429, 502, 503, 504].includes(response.status)) {
+				await response.text().catch(() => '')
+				await new Promise<void>(resolve => setTimeout(resolve, 400))
+				if (signal.aborted) throw new LlmError('aborted', 'LLM request aborted')
+				continue
+			}
+			break
 		}
+		if (!response) throw new LlmError('network', 'LLM returned no response')
 		if (!response.ok) {
 			const detail = (await response.text().catch(() => '')).slice(0, 200)
 			throw new LlmError('http', `LLM HTTP ${response.status}${detail ? `: ${detail}` : ''}`, response.status)

@@ -110,3 +110,21 @@ test('HTTP error, timeout, abort and empty prompt are isolated as LlmError codes
 	controller.abort()
 	await assert.rejects(manager.complete([{ role: 'user', content: 'hi' }], { signal: controller.signal }), (e: unknown) => e instanceof LlmError && e.code === 'aborted')
 })
+
+test('LLM retries once on 503 before succeeding', async () => {
+	let hits = 0
+	await withServer(async (req) => {
+		hits++
+		if (hits === 1) {
+			req.socket.end('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 9\r\n\r\ntry again')
+			return
+		}
+		const response = sse(['Oke'])
+		req.socket.end(`HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: ${Buffer.byteLength(response)}\r\n\r\n${response}`)
+	}, async baseUrl => {
+		const cfg = llmConfigFromEnv({ LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'k', LLM_BASE_URL: baseUrl })!
+		const text = await createLlmProvider(cfg).complete([{ role: 'user', content: 'hi' }])
+		assert.equal(text, 'Oke')
+		assert.equal(hits, 2)
+	})
+})

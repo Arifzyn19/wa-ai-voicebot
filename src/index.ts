@@ -1,0 +1,125 @@
+import { mkdir, chmod } from 'node:fs/promises'
+import qrcode from 'qrcode-terminal'
+import makeWASocket, { DisconnectReason, useMultiFileAuthState } from 'baileys'
+import { createCallManager } from 'baileys-voip'
+import { allowedNumbers, digitsFromJid, normalizePhone } from './config.js'
+import { commandEnv, handleCommand } from './commands.js'
+import { VoiceCallService } from './calls/manager.js'
+
+const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
+const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
+const authDir = process.env.AUTH_DIR ?? 'data/auth'
+const callTimeout = Number(process.env.CALL_TIMEOUT_MS ?? 45_000)
+const pairingMode = process.env.PAIRING_MODE ?? 'code'
+const pairingPhone = process.env.PAIRING_PHONE_NUMBER
+const targetArg = process.argv.indexOf('--call')
+const outgoingNumber = targetArg >= 0 ? normalizePhone(process.argv[targetArg + 1] ?? '') : undefined
+let selfNumber: string | undefined
+let connected = false
+let voice: VoiceCallService | undefined
+
+if (!allowed.size) throw new Error('Set ALLOWED_TEST_NUMBERS in .env to an explicitly consenting test number')
+if (pairingMode !== 'code' && pairingMode !== 'qr') throw new Error('PAIRING_MODE must be code or qr')
+if (pairingMode === 'code' && !pairingPhone) throw new Error('Set PAIRING_PHONE_NUMBER for pairing-code mode')
+if (pairingPhone) normalizePhone(pairingPhone)
+if (!Number.isSafeInteger(callTimeout) || callTimeout < 5_000 || callTimeout > 120_000) {
+	throw new Error('CALL_TIMEOUT_MS must be between 5000 and 120000')
+}
+if (outgoingNumber && !allowed.has(outgoingNumber)) throw new Error('Outgoing test number is not allowlisted')
+
+await mkdir(authDir, { recursive: true, mode: 0o700 })
+await chmod(authDir, 0o700)
+
+let reconnectTimer: NodeJS.Timeout | undefined
+let stopping = false
+let outgoingStarted = false
+let pairingCodeRequested = false
+
+async function connect(): Promise<void> {
+	if (stopping) return
+	const { state, saveCreds } = await useMultiFileAuthState(authDir)
+	const sock = makeWASocket({ auth: state })
+	const calls = createCallManager(sock)
+	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout })
+	voice = callService
+	sock.ev.on('creds.update', () => void saveCreds())
+	sock.ev.on('messages.upsert', async ({ messages, type }) => {
+		if (type !== 'notify') return
+		for (const message of messages) {
+			const fromMe = message.key.fromMe
+			const text = message.message?.conversation ?? message.message?.extendedTextMessage?.text
+			const jid = message.key.remoteJid
+			if (!text?.startsWith('/') || !jid) continue
+			// Self-chat (phone messaging the bot's own account) arrives as fromMe; other fromMe messages are bot echoes/own sent texts.
+			const ownIds = new Set(
+				[sock.user?.id, sock.user?.lid].filter((v): v is string => !!v).map(v => v.split(':')[0] + '@' + v.split('@')[1])
+			)
+			const isSelfChat = ownIds.has(jid)
+			const direct = jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')
+			if (direct) console.log(`command seen: ${text.split(/\s+/)[0]} fromMe=${fromMe} self=${isSelfChat} jid=${jid.endsWith('@lid') ? 'lid' : 'pn'}`)
+			if (!direct || (fromMe && !isSelfChat)) continue
+			const from = isSelfChat
+				? (digitsFromJid(sock.user?.id) ?? '')
+				: jid.endsWith('@lid')
+					? (digitsFromJid(message.key.remoteJidAlt) ?? '')
+					: (digitsFromJid(jid) ?? '')
+			const active = callService.active
+			const result = handleCommand(text, from ?? '', commandEnv({
+				allowed,
+				admins: admins.size ? admins : allowed,
+				selfNumber,
+				callTimeoutMs: callTimeout,
+				connected,
+				activeCall: active ? { id: active.call.id, peer: active.call.peer } : undefined
+			}))
+			console.log(`command ${text.split(/\s+/)[0]} from ${from ? 'allowlisted' : 'unauthorized'} sender handled`)
+			await sock.sendMessage(jid, { text: result.reply }).catch(error => console.error('command reply failed:', error.message))
+			if (result.action?.kind === 'hangup') void callService.hangup()
+			if (result.action?.kind === 'call') {
+				void callService.place(result.action.to).catch(error => {
+					console.error('command call failed:', error)
+					void sock.sendMessage(jid, { text: `Call failed: ${error.message}` }).catch(() => {})
+				})
+			}
+		}
+	})
+	sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
+		if (qr && !sock.authState.creds.registered) {
+			if (pairingMode === 'qr') qrcode.generate(qr, { small: true })
+			else if (!pairingCodeRequested) {
+				pairingCodeRequested = true
+				void sock.requestPairingCode(pairingPhone!).then(code => {
+					console.log(`WhatsApp pairing code: ${code}`)
+					console.log('Enter this code on your phone under Linked devices. Do not share it.')
+				}).catch(error => {
+					pairingCodeRequested = false
+					console.error('Could not request pairing code:', error)
+				})
+			}
+		}
+		if (connection === 'open') {
+			connected = true
+			selfNumber = digitsFromJid(sock.user?.id)
+			console.log('WhatsApp connected. POC only: consented allowlist, audible test tone, no AI or recording.')
+			if (outgoingNumber && !outgoingStarted) {
+				outgoingStarted = true
+				void callService.place(outgoingNumber).catch(error => console.error('outgoing call failed:', error))
+			}
+		}
+		if (connection === 'close') {
+			connected = false
+			const code = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output?.statusCode
+			if (code === DisconnectReason.loggedOut) {
+				console.error('WhatsApp logged out; remove local auth only if you intend to pair again.')
+				return
+			}
+			if (reconnectTimer) clearTimeout(reconnectTimer)
+			reconnectTimer = setTimeout(() => void connect().catch(error => console.error('reconnect failed:', error)), 3_000)
+		}
+	})
+}
+
+process.once('SIGINT', () => { stopping = true; clearTimeout(reconnectTimer); void voice?.hangup() })
+process.once('SIGTERM', () => { stopping = true; clearTimeout(reconnectTimer); void voice?.hangup() })
+
+await connect()

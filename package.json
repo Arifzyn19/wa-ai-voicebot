@@ -1,0 +1,21 @@
+{
+  "name": "wa-ai-voicebot-phase00-poc",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.6.0" },
+  "scripts": {
+    "dev": "node --env-file=.env --import tsx src/index.ts",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "baileys": "7.3.0",
+    "baileys-voip": "0.1.3",
+    "node-datachannel": "0.33.7",
+    "qrcode-terminal": "0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

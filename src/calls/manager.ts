@@ -10,6 +10,12 @@ import { LiveTone } from '../audio/tone.js'
 import { AudioPipeline } from '../audio/pipeline.js'
 import type { SttManager } from '../stt/manager.js'
 import { SttError } from '../stt/types.js'
+import { ConversationContext } from '../ai/context.js'
+import { DEFAULT_SYSTEM_PROMPT, type LlmManager } from '../ai/llm.js'
+import { LlmError } from '../ai/types.js'
+import type { TtsManager } from '../tts/manager.js'
+import { TtsError } from '../tts/types.js'
+import { QueuedPcmResource } from '../tts/queue.js'
 import type { CallSession } from './state.js'
 
 export interface CallServiceOptions {
@@ -21,6 +27,12 @@ export interface CallServiceOptions {
 	activeTimeoutMs?: number
 	/** Optional STT provider; when omitted, utterances are counted but not transcribed. */
 	stt?: SttManager
+	/** Optional LLM manager; requires STT to produce a user turn. */
+	llm?: LlmManager
+	/** Optional TTS manager; plays LLM replies after STT+LLM. */
+	tts?: TtsManager
+	/** System prompt for the per-call conversation context. */
+	systemPrompt?: string
 	log?: (message: string) => void
 }
 
@@ -82,32 +94,62 @@ export class VoiceCallService {
 		const session: CallSession = { call, direction, startedAt: Date.now(), receivedBytes: 0 }
 		this.session = session
 		const player = createAudioPlayer({ behaviors: { noSubscriber: 'play' } })
+		const ttsResource = new QueuedPcmResource()
 		let botSpeaking = false
-		let sttController: AbortController | undefined
+		let aiController: AbortController | undefined
+		const context = this.options.llm
+			? new ConversationContext({ systemPrompt: this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT })
+			: undefined
+
+		const handleUtterance = async (pcm: Buffer, signal: AbortSignal): Promise<void> => {
+			if (!this.options.stt) return
+			const text = await this.options.stt.transcribe(pcm, { signal })
+			if (!text) return
+			if (!this.options.llm || !context) return
+			context.add('user', text)
+			const reply = await this.options.llm.complete(context.messages(), { signal })
+			if (!reply) return
+			context.add('assistant', reply)
+			if (!this.options.tts || signal.aborted) return
+			const ttsPcm = await this.options.tts.synthesize(reply, { signal })
+			if (signal.aborted) return
+			ttsResource.enqueue(ttsPcm)
+			botSpeaking = true
+			player.play(ttsResource)
+		}
+
 		const pipeline = new AudioPipeline({
 			isBotSpeaking: () => botSpeaking,
 			onSpeechStart: () => {
-				// Cancel any in-flight transcription so stale audio/results do not enter the next response.
-				sttController?.abort()
-				sttController = undefined
+				// Cancel in-flight STT/LLM/TTS so stale audio or responses do not enter the next turn.
+				aiController?.abort()
+				aiController = undefined
 			},
 			onBargeIn: latencyMs => this.log(`barge-in detected after ${latencyMs} ms`),
 			interruptPlayback: () => {
 				// Keep RTP flowing with an endless silent resource; stopping the player would drop the call.
 				botSpeaking = false
+				ttsResource.clear()
 				player.play(new LiveTone(440, 0))
 				this.log('playback interrupted')
 			},
 			onUtterance: utterance => {
-				botSpeaking = true
-				player.play(new LiveTone())
-				this.log(`utterance captured: ${utterance.pcm.length} bytes, ${utterance.durationMs} ms (not stored); tone resumed`)
+				if (this.options.tts) {
+					// Listen in silence so the test tone does not bleed into the caller's speech.
+					botSpeaking = false
+					player.play(new LiveTone(440, 0))
+				} else {
+					botSpeaking = true
+					player.play(new LiveTone())
+				}
+				this.log(`utterance captured: ${utterance.pcm.length} bytes, ${utterance.durationMs} ms (not stored)`)
 				if (this.options.stt) {
-					sttController = new AbortController()
-					const controller = sttController
-					void this.options.stt.transcribe(utterance.pcm, { signal: controller.signal }).catch(error => {
+					aiController = new AbortController()
+					void handleUtterance(utterance.pcm, aiController.signal).catch(error => {
 						if (error instanceof SttError && error.code === 'aborted') return
-						this.log(`STT failed (${error instanceof SttError ? error.code : 'unknown'}): ${(error as Error).message}`)
+						if (error instanceof LlmError && error.code === 'aborted') return
+						if (error instanceof TtsError && error.code === 'aborted') return
+						this.log(`AI pipeline failed: ${(error as Error).message}`)
 					})
 				}
 			}
@@ -120,7 +162,8 @@ export class VoiceCallService {
 			player.stop()
 			receiver?.destroy()
 			pipeline.reset()
-			sttController?.abort()
+			ttsResource.clear()
+			aiController?.abort()
 			this.log(
 				`call ended (${direction}); received PCM bytes: ${session.receivedBytes}; reason: ${JSON.stringify(endedState.endReason)}; audio: ${JSON.stringify(pipeline.stats())}; stats: ${JSON.stringify(call.stats())} (audio not saved)`
 			)
@@ -135,9 +178,11 @@ export class VoiceCallService {
 			})
 			receiver.on('error', error => this.log(`incoming audio stream failed: ${error.message}`))
 			call.subscribe(player)
-			botSpeaking = true
-			player.play(new LiveTone())
-			this.log('continuous test tone playing; incoming PCM counted only, never recorded')
+			botSpeaking = !this.options.tts
+			player.play(this.options.tts ? new LiveTone(440, 0) : new LiveTone())
+			this.log(this.options.tts
+				? 'waiting for speech; incoming PCM counted only, never recorded'
+				: 'continuous test tone playing; incoming PCM counted only, never recorded')
 		} catch (error) {
 			clearTimeout(timeout)
 			await call.hangup().catch(() => {})

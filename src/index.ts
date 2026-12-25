@@ -6,6 +6,8 @@ import { allowedNumbers, digitsFromJid, normalizePhone } from './config.js'
 import { commandEnv, handleCommand } from './commands.js'
 import { VoiceCallService } from './calls/manager.js'
 import { createSttProvider, sttConfigFromEnv, SttManager } from './stt/manager.js'
+import { createLlmProvider, llmConfigFromEnv, LlmManager } from './ai/llm.js'
+import { createTtsProvider, ttsConfigFromEnv, TtsManager } from './tts/manager.js'
 
 const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
 const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
@@ -31,6 +33,14 @@ if (outgoingNumber && !allowed.has(outgoingNumber)) throw new Error('Outgoing te
 const sttConfig = sttConfigFromEnv()
 const stt = sttConfig ? new SttManager({ provider: createSttProvider(sttConfig), language: sttConfig.language }) : undefined
 if (sttConfig) console.log(`STT enabled: provider=${sttConfig.provider} model=${sttConfig.model} streaming=${stt?.provider.supportsStreaming ?? false}`)
+const llmConfig = llmConfigFromEnv()
+if (llmConfig && !sttConfig) throw new Error('LLM_PROVIDER requires STT_PROVIDER to be enabled')
+const llm = llmConfig ? new LlmManager(createLlmProvider(llmConfig)) : undefined
+if (llmConfig) console.log(`LLM enabled: provider=${llmConfig.provider} model=${llmConfig.model}`)
+const ttsConfig = ttsConfigFromEnv()
+if (ttsConfig && !llmConfig) throw new Error('TTS_PROVIDER requires LLM_PROVIDER and STT_PROVIDER to be enabled')
+const tts = ttsConfig ? new TtsManager(createTtsProvider(ttsConfig), ttsConfig.maxChars) : undefined
+if (ttsConfig) console.log(`TTS enabled: provider=${ttsConfig.provider} model=${ttsConfig.model} voice=${ttsConfig.voice}`)
 
 await mkdir(authDir, { recursive: true, mode: 0o700 })
 await chmod(authDir, 0o700)
@@ -45,7 +55,7 @@ async function connect(): Promise<void> {
 	const { state, saveCreds } = await useMultiFileAuthState(authDir)
 	const sock = makeWASocket({ auth: state })
 	const calls = createCallManager(sock)
-	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt })
+	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt, llm, tts, systemPrompt: llmConfig?.systemPrompt })
 	voice = callService
 	sock.ev.on('creds.update', () => void saveCreds())
 	sock.ev.on('messages.upsert', async ({ messages, type }) => {

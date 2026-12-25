@@ -54,7 +54,7 @@ Lalu set `PERSONALITY=akane`. `modelOverride` wajib didukung provider LLM aktif.
 - Per-user personality/voice (setiap nomor bisa pilih sendiri) baru di Phase 10; sekarang satu personality aktif global per proses.
 - Belum ada command `/personality` / `/voice` (Phase 10).
 - Voice preview via file audio belum ada.
-- `gender_label` belum diisi karena tidak dipublikasikan untuk voice Flux Indonesia; tidak mengarang label.
+- `gender_label` & karakter voice Flux Indonesia kini diisi dari docs resmi Deepgram `/docs/flux-tts/voices` (Dewi & Fitri = Female; Fajar, Rizky, Teguh = Male).
 - `modelOverride` diteruskan apa adanya ke provider LLM; jika model tak tersedia akan 400/404 (terisolasi, panggilan tidak putus).
 
 ## Security considerations

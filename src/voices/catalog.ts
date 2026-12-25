@@ -6,11 +6,11 @@ import type { VoiceDefinition } from './types.js'
  */
 export const VOICE_CATALOG: readonly VoiceDefinition[] = [
 	// Deepgram Flux — Bahasa Indonesia (verified live via /v2/models)
-	{ voice_id: 'flux-dewi-id', provider: 'deepgram', display_name: 'Dewi (Flux)', language: 'id', description: 'Suara Bahasa Indonesia (Flux TTS, Early Access)', default_speed: 1, supported_features: [] },
-	{ voice_id: 'flux-fajar-id', provider: 'deepgram', display_name: 'Fajar (Flux)', language: 'id', description: 'Suara Bahasa Indonesia (Flux TTS, Early Access)', default_speed: 1, supported_features: [] },
-	{ voice_id: 'flux-fitri-id', provider: 'deepgram', display_name: 'Fitri (Flux)', language: 'id', description: 'Suara Bahasa Indonesia (Flux TTS, Early Access)', default_speed: 1, supported_features: [] },
-	{ voice_id: 'flux-rizky-id', provider: 'deepgram', display_name: 'Rizky (Flux)', language: 'id', description: 'Suara Bahasa Indonesia (Flux TTS, Early Access)', default_speed: 1, supported_features: [] },
-	{ voice_id: 'flux-teguh-id', provider: 'deepgram', display_name: 'Teguh (Flux)', language: 'id', description: 'Suara Bahasa Indonesia (Flux TTS, Early Access)', default_speed: 1, supported_features: [] },
+	{ voice_id: 'flux-dewi-id', provider: 'deepgram', display_name: 'Dewi (Flux)', language: 'id', gender_label: 'Female', description: 'Indonesian, Young Adult — clear, polite, energetic (Early Access)', default_speed: 1, supported_features: [] },
+	{ voice_id: 'flux-fajar-id', provider: 'deepgram', display_name: 'Fajar (Flux)', language: 'id', gender_label: 'Male', description: 'Indonesian, Adult — clear, calm, patient (Early Access)', default_speed: 1, supported_features: [] },
+	{ voice_id: 'flux-fitri-id', provider: 'deepgram', display_name: 'Fitri (Flux)', language: 'id', gender_label: 'Female', description: 'Indonesian, Young Adult — smooth, approachable, clear (Early Access)', default_speed: 1, supported_features: [] },
+	{ voice_id: 'flux-rizky-id', provider: 'deepgram', display_name: 'Rizky (Flux)', language: 'id', gender_label: 'Male', description: 'Indonesian, Adult — clear, calm, engaging (Early Access)', default_speed: 1, supported_features: [] },
+	{ voice_id: 'flux-teguh-id', provider: 'deepgram', display_name: 'Teguh (Flux)', language: 'id', gender_label: 'Male', description: 'Indonesian, Adult — deep, clear, calm (Early Access)', default_speed: 1, supported_features: [] },
 	// Deepgram Aura — English (documented models on /v1/speak)
 	{ voice_id: 'aura-2-thalia-en', provider: 'deepgram', display_name: 'Thalia (Aura-2)', language: 'en', description: 'Aura-2 English voice', default_speed: 1, supported_features: [] },
 	{ voice_id: 'aura-2-asteria-en', provider: 'deepgram', display_name: 'Asteria (Aura-2)', language: 'en', description: 'Aura-2 English voice', default_speed: 1, supported_features: [] },

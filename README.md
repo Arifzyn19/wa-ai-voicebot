@@ -34,4 +34,4 @@ For code pairing, enter the displayed code in WhatsApp's Linked devices flow. Th
 
 ## Phase 00 evidence
 
-Reports: `docs/reports/PHASE-00-REPORT.md` (pairing, both call directions, duplex audio, hangup PASS on real devices), `PHASE-01-REPORT.md` (connection + text commands), `PHASE-02-REPORT.md` (modular call manager), `PHASE-03-REPORT.md` (VAD/barge-in pipeline; unit-tested, live revalidation outstanding). Local tests and static checks do not prove real WhatsApp transport — record sanitized evidence in the phase report before claiming PASS.
+Reports: `docs/reports/PHASE-00-REPORT.md` (pairing, both call directions, duplex audio, hangup PASS on real devices), `PHASE-01-REPORT.md` (connection + text commands), `PHASE-02-REPORT.md` (modular call manager), `PHASE-03-REPORT.md` (VAD/barge-in pipeline, PASS live), `PHASE-04-REPORT.md` (STT provider interface + OpenAI-compatible, unit-tested; live STT pending). Local tests and static checks do not prove real WhatsApp transport — record sanitized evidence in the phase report before claiming PASS.

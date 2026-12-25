@@ -5,6 +5,7 @@ import { createCallManager } from 'baileys-voip'
 import { allowedNumbers, digitsFromJid, normalizePhone } from './config.js'
 import { commandEnv, handleCommand } from './commands.js'
 import { VoiceCallService } from './calls/manager.js'
+import { createSttProvider, sttConfigFromEnv, SttManager } from './stt/manager.js'
 
 const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
 const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
@@ -27,6 +28,10 @@ if (!Number.isSafeInteger(callTimeout) || callTimeout < 5_000 || callTimeout > 1
 }
 if (outgoingNumber && !allowed.has(outgoingNumber)) throw new Error('Outgoing test number is not allowlisted')
 
+const sttConfig = sttConfigFromEnv()
+const stt = sttConfig ? new SttManager({ provider: createSttProvider(sttConfig), language: sttConfig.language }) : undefined
+if (sttConfig) console.log(`STT enabled: provider=${sttConfig.provider} model=${sttConfig.model} streaming=${stt?.provider.supportsStreaming ?? false}`)
+
 await mkdir(authDir, { recursive: true, mode: 0o700 })
 await chmod(authDir, 0o700)
 
@@ -40,7 +45,7 @@ async function connect(): Promise<void> {
 	const { state, saveCreds } = await useMultiFileAuthState(authDir)
 	const sock = makeWASocket({ auth: state })
 	const calls = createCallManager(sock)
-	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout })
+	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt })
 	voice = callService
 	sock.ev.on('creds.update', () => void saveCreds())
 	sock.ev.on('messages.upsert', async ({ messages, type }) => {

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-WhatsApp voice-call bot. Phase 00 (calling POC), Phase 01 (connection + text commands), Phase 02 (modular call manager), and Phase 03 (VAD/barge-in audio pipeline, live-verified) are implemented; AI pipelines are not built yet. Pairs an owned WhatsApp account via Baileys + `baileys-voip`, answers/places allowlisted direct calls, plays an endless PCM tone, counts received bytes, hangs up on timeout, handles `/help /status /call /hangup` texts. Read `docs/reports/PHASE-00-REPORT.md`, `PHASE-01-REPORT.md`, and `PHASE-02-REPORT.md` before changing call or command logic.
+WhatsApp voice-call bot. Phase 00 (calling POC), Phase 01 (connection + text commands), Phase 02 (modular call manager), Phase 03 (VAD/barge-in audio pipeline, live-verified), and Phase 04 (STT provider interface + OpenAI-compatible, unit-tested) are implemented; LLM/TTS are not built yet. Pairs an owned WhatsApp account via Baileys + `baileys-voip`, answers/places allowlisted direct calls, plays an endless PCM tone, counts received bytes, hangs up on timeout, handles `/help /status /call /hangup` texts. Read `docs/reports/PHASE-00-REPORT.md`, `PHASE-01-REPORT.md`, `PHASE-02-REPORT.md`, `PHASE-03-REPORT.md`, and `PHASE-04-REPORT.md` before changing call or command logic.
 
 ## Commands
 
@@ -17,6 +17,7 @@ Run `npm test` and `npx tsc --noEmit` after changes. Both currently pass.
 ## Gotchas
 
 - Utterance `durationMs` is derived from PCM length, not wall-clock chunk timestamps: receiver can batch multiple 60 ms frames per chunk.
+- STT is off by default (`STT_PROVIDER` empty). Only `openai-compatible` is implemented; SSE `stream=true` is sent only for `gpt-transcribe`/`gpt-4o-transcribe*` (not `whisper-1`). Transcripts are not logged by default; STT errors are isolated so calls never drop.
 - **Never stop playback to interrupt.** `VoiceCallService` swaps to an endless silent `LiveTone(440, 0)` on barge-in to keep RTP flowing; `player.stop()`/pause would drop the call.
 - **Endless playback is required.** If the `AudioResource` ends, the player goes idle, outgoing RTP stops, and WhatsApp terminates the call. `LiveTone` in `src/audio/tone.ts` overrides `ended`/`readable` to never end; `createAudioPlayer({ behaviors: { noSubscriber: 'play' } })` is also needed. Do not replace with a finite file.
 - Audio wire format: signed 16-bit LE PCM, mono, 16 kHz, 960 samples / 60 ms (`FRAME_SAMPLES`, `SAMPLE_RATE`, `FRAME_MS` from `baileys-voip`). Use raw PCM; FFmpeg is only needed for non-raw sources (not in the playback path).
@@ -36,4 +37,4 @@ Run `npm test` and `npx tsc --noEmit` after changes. Both currently pass.
 
 ## Layout
 
-`src/index.ts` — entrypoint: socket, pairing, command wiring, reconnect, signal handlers. `src/calls/manager.ts` — `VoiceCallService` (single active call: allowlist, busy guard, timeout, tone playback, PCM byte counting); `src/calls/state.ts` — session type. `src/commands.ts` — pure command parser/auth. `src/config.ts` — phone/allowlist/jid helpers. `src/audio/tone.ts` — `LiveTone(hz, amplitude)` (amplitude 0 = endless silence keepalive); `src/audio/frames.ts` — local `FrameSplitter`; `src/audio/vad.ts` — RMS VAD; `src/audio/pipeline.ts` — `AudioPipeline` (VAD events, barge-in, metrics). `tests/*.test.ts` — `node:test` + `assert/strict`, import from `../src/*.js`.
+`src/index.ts` — entrypoint: socket, pairing, command wiring, reconnect, signal handlers. `src/calls/manager.ts` — `VoiceCallService` (single active call: allowlist, busy guard, timeout, tone playback, PCM byte counting); `src/calls/state.ts` — session type. `src/commands.ts` — pure command parser/auth. `src/config.ts` — phone/allowlist/jid helpers. `src/audio/tone.ts` — `LiveTone(hz, amplitude)` (amplitude 0 = endless silence keepalive); `src/audio/frames.ts` — local `FrameSplitter`; `src/audio/vad.ts` — RMS VAD; `src/audio/pipeline.ts` — `AudioPipeline` (VAD events, barge-in, metrics). `src/stt/` — `TranscriptionProvider`, `OpenAICompatibleStt` (WAV multipart + optional SSE), `SttManager` (env config, input limits, isolated errors). `tests/*.test.ts` — `node:test` + `assert/strict`, import from `../src/*.js`.

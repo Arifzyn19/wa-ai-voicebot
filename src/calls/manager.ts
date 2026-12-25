@@ -8,6 +8,8 @@ import {
 } from 'baileys-voip'
 import { LiveTone } from '../audio/tone.js'
 import { AudioPipeline } from '../audio/pipeline.js'
+import type { SttManager } from '../stt/manager.js'
+import { SttError } from '../stt/types.js'
 import type { CallSession } from './state.js'
 
 export interface CallServiceOptions {
@@ -17,6 +19,8 @@ export interface CallServiceOptions {
 	timeoutMs: number
 	/** Answer timeout while waiting for Active. */
 	activeTimeoutMs?: number
+	/** Optional STT provider; when omitted, utterances are counted but not transcribed. */
+	stt?: SttManager
 	log?: (message: string) => void
 }
 
@@ -79,8 +83,14 @@ export class VoiceCallService {
 		this.session = session
 		const player = createAudioPlayer({ behaviors: { noSubscriber: 'play' } })
 		let botSpeaking = false
+		let sttController: AbortController | undefined
 		const pipeline = new AudioPipeline({
 			isBotSpeaking: () => botSpeaking,
+			onSpeechStart: () => {
+				// Cancel any in-flight transcription so stale audio/results do not enter the next response.
+				sttController?.abort()
+				sttController = undefined
+			},
 			onBargeIn: latencyMs => this.log(`barge-in detected after ${latencyMs} ms`),
 			interruptPlayback: () => {
 				// Keep RTP flowing with an endless silent resource; stopping the player would drop the call.
@@ -91,7 +101,15 @@ export class VoiceCallService {
 			onUtterance: utterance => {
 				botSpeaking = true
 				player.play(new LiveTone())
-				this.log(`utterance captured: ${utterance.pcm.length} bytes, ${utterance.durationMs} ms (not stored); tone resumed, no AI yet`)
+				this.log(`utterance captured: ${utterance.pcm.length} bytes, ${utterance.durationMs} ms (not stored); tone resumed`)
+				if (this.options.stt) {
+					sttController = new AbortController()
+					const controller = sttController
+					void this.options.stt.transcribe(utterance.pcm, { signal: controller.signal }).catch(error => {
+						if (error instanceof SttError && error.code === 'aborted') return
+						this.log(`STT failed (${error instanceof SttError ? error.code : 'unknown'}): ${(error as Error).message}`)
+					})
+				}
 			}
 		})
 		let receiver: ReturnType<Call['receiver']['subscribe']> | undefined
@@ -102,6 +120,7 @@ export class VoiceCallService {
 			player.stop()
 			receiver?.destroy()
 			pipeline.reset()
+			sttController?.abort()
 			this.log(
 				`call ended (${direction}); received PCM bytes: ${session.receivedBytes}; reason: ${JSON.stringify(endedState.endReason)}; audio: ${JSON.stringify(pipeline.stats())}; stats: ${JSON.stringify(call.stats())} (audio not saved)`
 			)

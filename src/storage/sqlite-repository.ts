@@ -59,6 +59,13 @@ export class SqliteMemoryRepository implements MemoryRepository {
 		return row?.value
 	}
 
+	listPreferences(userId: string): Record<string, string> {
+		const rows = this.db.prepare('SELECT key, value FROM preferences WHERE user_id = ? ORDER BY key').all(userId) as unknown as Array<{ key: string; value: string }>
+		const out: Record<string, string> = {}
+		for (const row of rows) out[String(row.key)] = String(row.value)
+		return out
+	}
+
 	setPreference(userId: string, key: string, value: string): void {
 		this.db.prepare('INSERT INTO preferences (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value')
 			.run(userId, key, value)

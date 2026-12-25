@@ -21,6 +21,10 @@ import type { CallSession } from './state.js'
 import type { Personality } from '../personality/types.js'
 import type { ResolvedVoice } from '../voices/types.js'
 import type { MemoryManager } from '../memory/manager.js'
+import type { PersonalityManager } from '../personality/manager.js'
+import type { VoiceManager } from '../voices/manager.js'
+import type { VoiceProviderId } from '../voices/types.js'
+import type { UserSettingsService } from '../user-settings.js'
 import { digitsFromJid } from '../config.js'
 
 export interface CallServiceOptions {
@@ -44,6 +48,11 @@ export interface CallServiceOptions {
 	resolvedVoice?: ResolvedVoice
 	/** Optional persistent memory (history across calls, preferences, long-term notes). */
 	memory?: MemoryManager
+	/** Phase 10: per-user personality/voice/model overrides (requires memory). */
+	personalities?: PersonalityManager
+	voices?: VoiceManager
+	ttsProvider?: VoiceProviderId
+	userSettings?: UserSettingsService
 	/** Opening spoken by TTS at call start so the caller knows they are talking to an AI. */
 	greeting?: string
 	log?: (message: string) => void
@@ -113,7 +122,20 @@ export class VoiceCallService {
 		let generation = 0
 		let silenceLogged = false
 		const userId = peerDigits ?? digitsFromJid(call.peer)
-		const baseSystemPrompt = this.options.personality?.systemPrompt ?? this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT
+		const user = (userId ? this.options.userSettings?.get(userId) : undefined) ?? {}
+		const personality = (user.personality && this.options.personalities?.get(user.personality)) || this.options.personality
+		let resolvedVoice = this.options.resolvedVoice
+		if (user.voice && this.options.voices && this.options.ttsProvider) {
+			try {
+				resolvedVoice = this.options.voices.resolve(user.voice, this.options.ttsProvider)
+			} catch (error) {
+				this.log(`user voice ${user.voice} unavailable: ${(error as Error).message}; using default`)
+			}
+		}
+		if (user.personality || user.voice || user.model) {
+			this.log(`user settings active: personality=${personality?.id ?? '-'} voice=${resolvedVoice?.voice ?? '-'} model=${user.model || personality?.modelOverride || 'default'} (not logged personally or transcribed)`)
+		}
+		const baseSystemPrompt = personality?.systemPrompt ?? this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT
 		const context = this.options.llm
 			? new ConversationContext({
 				systemPrompt: baseSystemPrompt,
@@ -155,10 +177,10 @@ export class VoiceCallService {
 				userText: text,
 				signal,
 				log: message => this.log(message),
-				modelOverride: this.options.personality?.modelOverride,
-				temperature: this.options.personality?.temperature,
-				ttsVoice: this.options.resolvedVoice?.voice,
-				ttsSpeed: this.options.resolvedVoice?.speed,
+				modelOverride: user.model || personality?.modelOverride,
+				temperature: personality?.temperature,
+				ttsVoice: resolvedVoice?.voice,
+				ttsSpeed: resolvedVoice?.speed,
 				onAudio: chunk => enqueueAudio(chunk, gen, signal)
 			})
 			if (memory && reply && !signal.aborted && gen === generation) memory.recordTurn(userId, text, reply)
@@ -239,13 +261,13 @@ export class VoiceCallService {
 				const greeting = this.options.greeting ?? 'Halo, saya asisten AI. Silakan bicara, saya mendengarkan.'
 				const greetingController = new AbortController()
 				aiController = greetingController
-				void this.options.tts.synthesize(greeting, { signal: greetingController.signal, voice: this.options.resolvedVoice?.voice, speed: this.options.resolvedVoice?.speed }).then(pcm => {
+				void this.options.tts.synthesize(greeting, { signal: greetingController.signal, voice: resolvedVoice?.voice, speed: resolvedVoice?.speed }).then(pcm => {
 					enqueueAudio(pcm, generation, greetingController.signal)
 				}).catch(error => {
 					if (error instanceof TtsError && error.code === 'aborted') return
 					this.log(`greeting TTS failed: ${(error as Error).message}`)
 				})
-				this.log(`AI greeting queued (${this.options.personality?.name ?? 'default'}); waiting for speech (incoming PCM counted only, never recorded)`)
+				this.log(`AI greeting queued (${personality?.name ?? 'default'}); waiting for speech (incoming PCM counted only, never recorded)`)
 			} else {
 				botSpeaking = true
 				player.play(new LiveTone())

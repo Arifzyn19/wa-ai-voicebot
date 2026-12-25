@@ -1,6 +1,6 @@
 import { allowedNumbers, normalizePhone } from './config.js'
 
-export type CommandId = 'help' | 'status' | 'call' | 'hangup'
+export type CommandId = 'help' | 'status' | 'call' | 'hangup' | 'personality' | 'voice' | 'memory' | 'forget' | 'history' | 'model'
 
 export interface CommandEnv {
 	allowed: Set<string>
@@ -10,20 +10,41 @@ export interface CommandEnv {
 	callTimeoutMs: number
 	connected: boolean
 	activeCall?: { id: string; peer?: string }
+	/** Per-user config context (Phase 10). */
+	personalities?: { active: string; list: string[] }
+	voices?: { active?: string; list: string[] }
+	memoryEnabled?: boolean
+	/** Recent stored turns for /history (already sanitized to text only). */
+	history?: string[]
+	/** Stored preferences + notes summary for /memory (no args). */
+	memorySummary?: string
 }
 
 export interface CommandResult {
 	reply: string
-	action?: { kind: 'call'; to: string } | { kind: 'hangup' }
+	action?:
+		| { kind: 'call'; to: string }
+		| { kind: 'hangup' }
+		| { kind: 'personality'; id: string }
+		| { kind: 'voice'; voice: string }
+		| { kind: 'model'; model: string }
+		| { kind: 'remember'; text: string }
+		| { kind: 'forget' }
 }
 
 const HELP = [
-	'Phase 01 commands (text only):',
+	'Commands (owner/admin only):',
 	'/help — this list',
 	'/status — connection and call state',
 	'/call <number> — place an allowlisted voice call',
 	'/hangup — end the active call',
-	'This is an automated bot. More commands ship in later phases.'
+	'/personality [id] — list or set your personality',
+	'/voice [id] — list or set your TTS voice',
+	'/model [name] — show or set your LLM model override',
+	'/memory [text] — show your saved memory or save a long-term note',
+	'/history — show your last stored turns',
+	'/forget — delete all your stored history, preferences and notes',
+	'This is an automated AI bot.'
 ].join('\n')
 
 /** Bot commands are gated to the bot owner (self) and the admin list; admins are not implied by the call allowlist. */
@@ -39,7 +60,7 @@ export function handleCommand(input: string, fromJid: string, env: CommandEnv): 
 	const cmd = rawCmd?.toLowerCase() ?? ''
 	if (!cmd.startsWith('/')) return { reply: 'Unsupported command. Send /help.' }
 	if (!isAuthorized(fromJid, env)) {
-		return { reply: 'Commands are restricted to the bot owner and admins. Write to the bot account normally or wait for a call instead (AI replies are coming in a later phase).' }
+		return { reply: 'Commands are restricted to the bot owner and admins. Call the bot account to talk to the AI instead.' }
 	}
 	switch (cmd) {
 		case '/help':
@@ -67,6 +88,55 @@ export function handleCommand(input: string, fromJid: string, env: CommandEnv): 
 		case '/hangup':
 			if (!env.activeCall) return { reply: 'No active call.' }
 			return { reply: 'Ending the active call.', action: { kind: 'hangup' } }
+		case '/personality': {
+			if (!args[0]) {
+				const p = env.personalities
+				if (!p) return { reply: 'No personalities loaded.' }
+				return { reply: `Personality: ${p.active}\nAvailable: ${p.list.join(', ')}` }
+			}
+			const id = args[0].toLowerCase()
+			if (!env.personalities?.list.includes(id)) {
+				return { reply: `Unknown personality ${id}. Available: ${env.personalities?.list.join(', ') ?? '-'}` }
+			}
+			if (!env.memoryEnabled) return { reply: 'Per-user settings need memory. Set MEMORY_ENABLED=true.' }
+			return { reply: `Personality set to ${id}.`, action: { kind: 'personality', id } }
+		}
+		case '/voice': {
+			if (!args[0]) {
+				const v = env.voices
+				if (!v) return { reply: 'TTS is not enabled.' }
+				return { reply: `Voice: ${v.active ?? '-'}\nAvailable: ${v.list.join(', ')}` }
+			}
+			const voice = args[0]
+			if (!env.voices?.list.includes(voice)) {
+				return { reply: `Voice ${voice} is not available on the active TTS provider. Available: ${env.voices?.list.join(', ') ?? '-'}` }
+			}
+			if (!env.memoryEnabled) return { reply: 'Per-user settings need memory. Set MEMORY_ENABLED=true.' }
+			return { reply: `Voice set to ${voice}.`, action: { kind: 'voice', voice } }
+		}
+		case '/model': {
+			if (!args[0]) return { reply: 'Usage: /model <model-name>. Send /model default to clear.' }
+			if (!env.memoryEnabled) return { reply: 'Per-user settings need memory. Set MEMORY_ENABLED=true.' }
+			if (args[0].toLowerCase() === 'default') return { reply: 'Model override cleared.', action: { kind: 'model', model: '' } }
+			if (!/^[A-Za-z0-9._:/-]{2,80}$/.test(args[0])) return { reply: 'Invalid model name.' }
+			return { reply: `Model override set to ${args[0]}.`, action: { kind: 'model', model: args[0] } }
+		}
+		case '/memory': {
+			if (!env.memoryEnabled) return { reply: 'Memory is disabled. Set MEMORY_ENABLED=true.' }
+			const text = args.join(' ').trim()
+			if (!text) return { reply: env.memorySummary || 'No saved memory. Send /memory <text> to save a note.' }
+			if (text.length > 1000) return { reply: 'Note is too long (max 1000 chars).' }
+			return { reply: 'Saved to your memory.', action: { kind: 'remember', text } }
+		}
+		case '/history': {
+			if (!env.memoryEnabled) return { reply: 'Memory is disabled. Set MEMORY_ENABLED=true.' }
+			if (!env.history?.length) return { reply: 'No stored history for you.' }
+			return { reply: env.history.join('\n').slice(0, 3500) }
+		}
+		case '/forget': {
+			if (!env.memoryEnabled) return { reply: 'Memory is disabled. Set MEMORY_ENABLED=true.' }
+			return { reply: 'All your stored history, preferences and notes will be deleted.', action: { kind: 'forget' } }
+		}
 		default:
 			return { reply: `Unknown command ${cmd}. Send /help.` }
 	}

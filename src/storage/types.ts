@@ -19,6 +19,7 @@ export interface MemoryRepository {
 	saveMessage(record: MessageRecord): void
 	getRecentMessages(userId: string, limit: number): MessageRecord[]
 	getPreference(userId: string, key: string): string | undefined
+	listPreferences(userId: string): Record<string, string>
 	setPreference(userId: string, key: string, value: string): void
 	deletePreferences(userId: string): number
 	saveMemory(record: MemoryRecord): MemoryRecord

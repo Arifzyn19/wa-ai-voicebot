@@ -12,6 +12,7 @@ import { VoiceManager } from './voices/manager.js'
 import { PersonalityManager } from './personality/manager.js'
 import { memoryConfigFromEnv, MemoryManager } from './memory/manager.js'
 import { SqliteMemoryRepository } from './storage/sqlite-repository.js'
+import { UserSettingsService } from './user-settings.js'
 
 const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
 const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
@@ -75,6 +76,9 @@ if (memory && memoryConfig) {
 	console.log(`Memory enabled: sqlite path=${memoryConfig.dbPath} retention=${memoryConfig.retentionDays}d maxTurns=${memoryConfig.maxTurns} pruned=${pruned.messages + pruned.memories}`)
 }
 
+const userSettings = new UserSettingsService(memory)
+const ttsVoiceIds = ttsConfig ? voices.list(ttsConfig.provider).map(v => v.voice_id) : []
+
 await mkdir(authDir, { recursive: true, mode: 0o700 })
 await chmod(authDir, 0o700)
 
@@ -88,7 +92,10 @@ async function connect(): Promise<void> {
 	const { state, saveCreds } = await useMultiFileAuthState(authDir)
 	const sock = makeWASocket({ auth: state })
 	const calls = createCallManager(sock)
-	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt, llm, tts, personality, resolvedVoice, memory })
+	const callService = new VoiceCallService(calls, {
+		allowed, timeoutMs: callTimeout, stt, llm, tts, personality, resolvedVoice, memory,
+		personalities, voices, ttsProvider: ttsConfig?.provider, userSettings
+	})
 	voice = callService
 	sock.ev.on('creds.update', () => void saveCreds())
 	sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -118,11 +125,23 @@ async function connect(): Promise<void> {
 				selfNumber,
 				callTimeoutMs: callTimeout,
 				connected,
-				activeCall: active ? { id: active.call.id, peer: active.call.peer } : undefined
+				activeCall: active ? { id: active.call.id, peer: active.call.peer } : undefined,
+				personalities: { active: personalities.active.id, list: personalities.list().map(p => p.id) },
+				voices: ttsConfig ? { active: resolvedVoice?.voice, list: ttsVoiceIds } : undefined,
+				memoryEnabled: !!memory,
+				history: memory && from ? memory.history(from) : undefined,
+				memorySummary: memory && from ? memory.summary(from) : undefined
 			}))
 			console.log(`command ${text.split(/\s+/)[0]} from ${from ? 'allowlisted' : 'unauthorized'} sender handled`)
-			await sock.sendMessage(jid, { text: result.reply }).catch(error => console.error('command reply failed:', error.message))
+			const forgetReply = result.action?.kind === 'forget'
+				? `Deleted ${from && memory ? memory.clearUser(from) : 0} stored record(s) for you.`
+				: undefined
+			await sock.sendMessage(jid, { text: forgetReply ?? result.reply }).catch(error => console.error('command reply failed:', error.message))
 			if (result.action?.kind === 'hangup') void callService.hangup()
+			if (result.action?.kind === 'remember' && from) memory?.saveMemory(from, result.action.text, 'note')
+			if (result.action?.kind === 'personality' && from) userSettings.set(from, 'personality', result.action.id)
+			if (result.action?.kind === 'voice' && from) userSettings.set(from, 'voice', result.action.voice)
+			if (result.action?.kind === 'model' && from) userSettings.set(from, 'model', result.action.model || undefined)
 			if (result.action?.kind === 'call') {
 				void callService.place(result.action.to).catch(error => {
 					console.error('command call failed:', error)

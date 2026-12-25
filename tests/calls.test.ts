@@ -177,3 +177,48 @@ test('memory seeds prior turns and records the completed turn', async () => {
 		memory.close()
 	}
 })
+
+test('per-user personality/voice/model overrides are applied on the call', async () => {
+	const { manager } = fakeManager()
+	const { MemoryManager } = await import('../src/memory/manager.js')
+	const { SqliteMemoryRepository } = await import('../src/storage/sqlite-repository.js')
+	const { VoiceManager } = await import('../src/voices/manager.js')
+	const { PersonalityManager } = await import('../src/personality/manager.js')
+	const { UserSettingsService } = await import('../src/user-settings.js')
+	const memory = new MemoryManager(new SqliteMemoryRepository(':memory:'), { enabled: true, dbPath: ':memory:', retentionDays: 30, maxTurns: 5, contextBudgetChars: 1000 })
+	const voices = new VoiceManager()
+	const personalities = new PersonalityManager(voices)
+	const settings = new UserSettingsService(memory)
+	settings.set('14155550123', 'personality', 'casual')
+	settings.set('14155550123', 'voice', 'flux-fitri-id')
+	settings.set('14155550123', 'model', 'gemini-3.1-flash-lite')
+	const seen: Array<{ system: string; model?: string; temperature?: number }> = []
+	const stt = new SttManager({ provider: { name: 'fake-stt', supportsStreaming: false, transcribe: async () => 'halo' }, log: () => {} })
+	const llm = {
+		provider: { name: 'fake-llm' },
+		complete: async (messages: Array<{ role: string; content: string }>, options: { model?: string; temperature?: number }) => {
+			seen.push({ system: messages[0]!.content, model: options.model, temperature: options.temperature })
+			return 'Hai juga'
+		}
+	} as unknown as LlmManager
+	const service = new VoiceCallService(manager, {
+		...opts, stt, llm, memory, personalities, voices, ttsProvider: 'deepgram', userSettings: settings, log: () => {}
+	})
+	try {
+		await service.place('14155550123')
+		await tick(30)
+		const receiver = (service.active!.call as unknown as { receiver: { subscribe: () => PassThrough } }).receiver.subscribe()
+		const voiced = Buffer.alloc(FRAME_SAMPLES * 2)
+		for (let i = 0; i < FRAME_SAMPLES; i++) voiced.writeInt16LE(Math.round(Math.sin(i * 0.1) * 0.2 * 32767), i * 2)
+		receiver.write(Buffer.concat(Array.from({ length: 5 }, () => voiced)))
+		receiver.write(Buffer.concat(Array.from({ length: 10 }, () => Buffer.alloc(FRAME_SAMPLES * 2))))
+		await tick(80)
+		const turn = seen.at(-1)!
+		assert.equal(turn.model, 'gemini-3.1-flash-lite')
+		assert.equal(turn.temperature, 0.9, 'casual personality temperature')
+		assert.match(turn.system, /santai dan hangat/, 'casual system prompt')
+		await service.hangup()
+	} finally {
+		memory.close()
+	}
+})

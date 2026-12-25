@@ -78,6 +78,26 @@ export class MemoryManager {
 		return this.repo.getPreference(userId, key)
 	}
 
+	listPreferences(userId: string): Record<string, string> {
+		return this.repo.listPreferences(userId)
+	}
+
+	/** Human-readable summary for /memory: stored preferences + long-term notes. */
+	summary(userId: string): string {
+		const prefs = Object.entries(this.listPreferences(userId)).filter(([, v]) => v.trim())
+		const memories = this.repo.searchMemories(userId, '', 10)
+		const lines = [
+			...prefs.map(([k, v]) => `${k}: ${v}`),
+			...memories.map(m => `(${m.kind}) ${m.text}`)
+		]
+		return lines.length ? lines.join('\n').slice(0, 3500) : ''
+	}
+
+	/** Recent turns formatted for /history, oldest first. */
+	history(userId: string, limit = 10): string[] {
+		return this.repo.getRecentMessages(userId, limit).map(m => `${m.role === 'user' ? 'You' : 'AI'}: ${m.text.slice(0, 300)}`)
+	}
+
 	saveMemory(userId: string, text: string, kind: MemoryRecord['kind'] = 'note'): MemoryRecord {
 		const trimmed = text.trim().slice(0, 1000)
 		if (!trimmed) throw new Error('Empty memory text')

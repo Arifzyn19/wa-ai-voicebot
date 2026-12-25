@@ -47,3 +47,35 @@ test('/hangup and errors', () => {
 	assert.match(handleCommand('/help', '442071838750', env).reply, /restricted/)
 	assert.match(handleCommand('hello', '14155550123', env).reply, /Unsupported/)
 })
+
+test('Phase 10 commands: personality, voice, model, memory, history, forget', () => {
+	const env10: CommandEnv = {
+		...env,
+		personalities: { active: 'friendly', list: ['friendly', 'casual'] },
+		voices: { active: 'flux-dewi-id', list: ['flux-dewi-id', 'flux-fitri-id'] },
+		memoryEnabled: true,
+		history: ['You: halo', 'AI: hai'],
+		memorySummary: 'name: Arif\n(note) suka kopi'
+	}
+	assert.match(handleCommand('/personality', '14155550123', env10).reply, /Personality: friendly[\s\S]*casual/)
+	assert.deepEqual(handleCommand('/personality casual', '14155550123', env10).action, { kind: 'personality', id: 'casual' })
+	assert.match(handleCommand('/personality bogus', '14155550123', env10).reply, /Unknown personality/)
+	assert.match(handleCommand('/voice', '14155550123', env10).reply, /Voice: flux-dewi-id/)
+	assert.deepEqual(handleCommand('/voice flux-fitri-id', '14155550123', env10).action, { kind: 'voice', voice: 'flux-fitri-id' })
+	assert.match(handleCommand('/voice fake', '14155550123', env10).reply, /not available/)
+	assert.deepEqual(handleCommand('/model gemini-3.1-flash-lite', '14155550123', env10).action, { kind: 'model', model: 'gemini-3.1-flash-lite' })
+	assert.deepEqual(handleCommand('/model default', '14155550123', env10).action, { kind: 'model', model: '' })
+	assert.match(handleCommand('/model bad!', '14155550123', env10).reply, /Invalid model/)
+	assert.match(handleCommand('/memory', '14155550123', env10).reply, /suka kopi/)
+	assert.deepEqual(handleCommand('/memory saya suka teh', '14155550123', env10).action, { kind: 'remember', text: 'saya suka teh' })
+	assert.match(handleCommand('/history', '14155550123', env10).reply, /You: halo[\s\S]*AI: hai/)
+	assert.deepEqual(handleCommand('/forget', '14155550123', env10).action, { kind: 'forget' })
+	// memory disabled: mutating commands refuse, listing still works
+	const noMem = { ...env10, memoryEnabled: false }
+	assert.match(handleCommand('/personality casual', '14155550123', noMem).reply, /need memory/)
+	assert.match(handleCommand('/memory hi', '14155550123', noMem).reply, /disabled/)
+	assert.match(handleCommand('/history', '14155550123', noMem).reply, /disabled/)
+	assert.match(handleCommand('/forget', '14155550123', noMem).reply, /disabled/)
+	// unauthorized sender still blocked from every new command
+	assert.match(handleCommand('/forget', '442071838750', env10).reply, /restricted/)
+})

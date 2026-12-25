@@ -12,6 +12,12 @@ Send as a normal WhatsApp message to the paired account:
 | `/status` | Connection state, active call, call timeout |
 | `/call <number>` | Place a voice call to an allowlisted number (digits or `+digits`) |
 | `/hangup` | End the active call |
+| `/personality [id]` | List or set your personality |
+| `/voice [id]` | List or set your TTS voice |
+| `/model [name]` | Show or set your LLM model override (`default` clears) |
+| `/memory [text]` | Show saved memory or save a long-term note |
+| `/history` | Show your last stored turns |
+| `/forget` | Delete all your stored history, preferences and notes |
 
 Authorization: the bot's own account (self-chat) always; other numbers only if listed in `ADMIN_NUMBERS`. Being in `ALLOWED_TEST_NUMBERS` allows calls to/from you but does **not** grant command authority.
 
@@ -34,4 +40,4 @@ For code pairing, enter the displayed code in WhatsApp's Linked devices flow. Th
 
 ## Phase 00 evidence
 
-Reports: `docs/reports/PHASE-00-REPORT.md` (pairing, both call directions, duplex audio, hangup PASS on real devices), `PHASE-01-REPORT.md` (connection + text commands), `PHASE-02-REPORT.md` (modular call manager), `PHASE-03-REPORT.md` (VAD/barge-in pipeline, PASS live), `PHASE-04-REPORT.md` (STT: Deepgram + OpenAI-compatible), `PHASE-05-REPORT.md` (LLM), `PHASE-06-REPORT.md` (TTS + playback queue), `PHASE-07-REPORT.md` (real-time AI conversation, PASS live), `PHASE-08-REPORT.md` (personality & voice), `PHASE-09-REPORT.md` (memory). Local tests and static checks do not prove real WhatsApp transport — record sanitized evidence in the phase report before claiming PASS.
+Reports: `docs/reports/PHASE-00-REPORT.md` (pairing, both call directions, duplex audio, hangup PASS on real devices), `PHASE-01-REPORT.md` (connection + text commands), `PHASE-02-REPORT.md` (modular call manager), `PHASE-03-REPORT.md` (VAD/barge-in pipeline, PASS live), `PHASE-04-REPORT.md` (STT: Deepgram + OpenAI-compatible), `PHASE-05-REPORT.md` (LLM), `PHASE-06-REPORT.md` (TTS + playback queue), `PHASE-07-REPORT.md` (real-time AI conversation, PASS live), `PHASE-08-REPORT.md` (personality & voice), `PHASE-09-REPORT.md` (memory), `PHASE-10-REPORT.md` (commands & per-user config). Local tests and static checks do not prove real WhatsApp transport — record sanitized evidence in the phase report before claiming PASS.

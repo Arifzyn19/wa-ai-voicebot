@@ -60,6 +60,13 @@ test('llmConfigFromEnv disables when empty and validates provider/params', () =>
 	assert.ok(createLlmProvider(cfg!))
 })
 
+test('blank LLM env values fall back to defaults', () => {
+	const cfg = llmConfigFromEnv({ LLM_PROVIDER: 'openai-compatible', LLM_API_KEY: 'k', LLM_BASE_URL: '', LLM_MODEL: '', LLM_TIMEOUT_MS: '' })!
+	assert.equal(cfg.baseUrl, 'https://api.openai.com/v1')
+	assert.equal(cfg.model, 'gpt-4o-mini')
+	assert.equal(cfg.timeoutMs, 20_000)
+})
+
 test('OpenAI-compatible streams deltas with auth and max_completion_tokens', async () => {
 	await withServer(async (req, body) => {
 		assert.equal(req.url, '/v1/chat/completions')

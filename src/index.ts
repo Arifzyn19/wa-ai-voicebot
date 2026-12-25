@@ -115,8 +115,9 @@ async function connect(): Promise<void> {
 		if (connection === 'open') {
 			connected = true
 			selfNumber = digitsFromJid(sock.user?.id)
-			console.log(tts
-				? 'WhatsApp connected. AI voice conversation active (consented allowlist; no audio recording).'
+			const ai = [sttConfig && `STT=${sttConfig.provider}`, llmConfig && `LLM=${llmConfig.provider}`, ttsConfig && `TTS=${ttsConfig.provider}`].filter(Boolean).join(' ')
+			console.log(ai
+				? `WhatsApp connected. AI pipeline: ${ai} (consented allowlist; no audio recording).`
 				: 'WhatsApp connected. POC only: consented allowlist, audible test tone, no AI or recording.')
 			if (outgoingNumber && !outgoingStarted) {
 				outgoingStarted = true

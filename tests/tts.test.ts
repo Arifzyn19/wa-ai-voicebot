@@ -56,6 +56,15 @@ test('ttsConfigFromEnv validates provider, speed, timeout and maxChars', () => {
 	assert.ok(createTtsProvider(cfg!))
 })
 
+test('blank TTS env values fall back to defaults', () => {
+	const cfg = ttsConfigFromEnv({ TTS_PROVIDER: 'openai-compatible', TTS_API_KEY: 'k', TTS_BASE_URL: '', TTS_MODEL: '', TTS_VOICE: '', TTS_TIMEOUT_MS: '', TTS_MAX_CHARS: '' })!
+	assert.equal(cfg.baseUrl, 'https://api.openai.com/v1')
+	assert.equal(cfg.model, 'gpt-4o-mini-tts')
+	assert.equal(cfg.voice, 'alloy')
+	assert.equal(cfg.timeoutMs, 15_000)
+	assert.equal(cfg.maxChars, 1_000)
+})
+
 test('OpenAI-compatible /audio/speech sends JSON + auth and returns raw PCM', async () => {
 	await withServer(async (req, body) => {
 		assert.equal(req.url, '/v1/audio/speech')

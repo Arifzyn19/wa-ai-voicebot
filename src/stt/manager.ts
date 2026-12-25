@@ -32,16 +32,16 @@ export function sttConfigFromEnv(env: NodeJS.ProcessEnv = process.env): SttEnvCo
 	if (provider !== 'openai-compatible' && provider !== 'deepgram') {
 		throw new SttError('config', `Unknown STT_PROVIDER: ${provider}`)
 	}
-	const timeoutMs = Number(env.STT_TIMEOUT_MS ?? 15_000)
+	const timeoutMs = Number(env.STT_TIMEOUT_MS?.trim() || 15_000)
 	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 120_000) {
 		throw new SttError('config', 'STT_TIMEOUT_MS must be between 500 and 120000')
 	}
 	const isDeepgram = provider === 'deepgram'
 	return {
 		provider,
-		apiKey: (env.STT_API_KEY ?? (isDeepgram ? env.DEEPGRAM_API_KEY : '') ?? '').trim(),
-		baseUrl: (env.STT_BASE_URL ?? (isDeepgram ? 'https://api.deepgram.com/v1' : 'https://api.openai.com/v1')).trim(),
-		model: (env.STT_MODEL ?? (isDeepgram ? 'nova-3' : 'gpt-4o-mini-transcribe')).trim(),
+		apiKey: (env.STT_API_KEY?.trim() || (isDeepgram ? env.DEEPGRAM_API_KEY?.trim() : '') || ''),
+		baseUrl: env.STT_BASE_URL?.trim() || (isDeepgram ? 'https://api.deepgram.com/v1' : 'https://api.openai.com/v1'),
+		model: env.STT_MODEL?.trim() || (isDeepgram ? 'nova-3' : 'gpt-4o-mini-transcribe'),
 		language: env.STT_LANGUAGE?.trim() || undefined,
 		timeoutMs,
 		streaming: !isDeepgram && (env.STT_STREAMING ?? 'false').trim().toLowerCase() === 'true',

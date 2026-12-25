@@ -17,24 +17,24 @@ export function ttsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TtsEnvCo
 	const provider = (env.TTS_PROVIDER ?? '').trim()
 	if (!provider) return undefined
 	if (provider !== 'openai-compatible') throw new TtsError('config', `Unknown TTS_PROVIDER: ${provider}`)
-	const timeoutMs = Number(env.TTS_TIMEOUT_MS ?? 15_000)
+	const timeoutMs = Number(env.TTS_TIMEOUT_MS?.trim() || 15_000)
 	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 120_000) {
 		throw new TtsError('config', 'TTS_TIMEOUT_MS must be between 500 and 120000')
 	}
-	const speed = env.TTS_SPEED ? Number(env.TTS_SPEED) : undefined
+	const speed = env.TTS_SPEED?.trim() ? Number(env.TTS_SPEED) : undefined
 	if (speed !== undefined && (!Number.isFinite(speed) || speed < 0.25 || speed > 4)) {
 		throw new TtsError('config', 'TTS_SPEED must be between 0.25 and 4')
 	}
-	const maxChars = Number(env.TTS_MAX_CHARS ?? 1_000)
+	const maxChars = Number(env.TTS_MAX_CHARS?.trim() || 1_000)
 	if (!Number.isSafeInteger(maxChars) || maxChars < 50 || maxChars > 4_096) {
 		throw new TtsError('config', 'TTS_MAX_CHARS must be between 50 and 4096')
 	}
 	return {
 		provider,
-		apiKey: (env.TTS_API_KEY ?? '').trim(),
-		baseUrl: (env.TTS_BASE_URL ?? 'https://api.openai.com/v1').trim(),
-		model: (env.TTS_MODEL ?? 'gpt-4o-mini-tts').trim(),
-		voice: (env.TTS_VOICE ?? 'alloy').trim(),
+		apiKey: env.TTS_API_KEY?.trim() || '',
+		baseUrl: env.TTS_BASE_URL?.trim() || 'https://api.openai.com/v1',
+		model: env.TTS_MODEL?.trim() || 'gpt-4o-mini-tts',
+		voice: env.TTS_VOICE?.trim() || 'alloy',
 		speed,
 		timeoutMs,
 		maxChars

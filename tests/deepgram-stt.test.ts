@@ -46,6 +46,15 @@ test('sttConfigFromEnv supports deepgram defaults and DEEPGRAM_API_KEY fallback'
 	assert.equal(openai.model, 'gpt-4o-mini-transcribe')
 })
 
+test('blank STT env values fall back to provider defaults', () => {
+	const cfg = sttConfigFromEnv({ STT_PROVIDER: 'deepgram', DEEPGRAM_API_KEY: 'dg-key', STT_BASE_URL: '', STT_MODEL: '', STT_TIMEOUT_MS: '' })!
+	assert.equal(cfg.baseUrl, 'https://api.deepgram.com/v1')
+	assert.equal(cfg.model, 'nova-3')
+	assert.equal(cfg.timeoutMs, 15_000)
+	const provider = createSttProvider(cfg) as DeepgramStt
+	assert.equal(provider.name, 'deepgram')
+})
+
 test('Deepgram POST /v1/listen sends Token auth, params, WAV and extracts transcript', async () => {
 	await withServer(async (req, body) => {
 		const url = new URL(req.url!, 'http://127.0.0.1')

@@ -21,7 +21,7 @@ export function llmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmEnvCo
 	const provider = (env.LLM_PROVIDER ?? '').trim()
 	if (!provider) return undefined
 	if (provider !== 'openai-compatible') throw new LlmError('config', `Unknown LLM_PROVIDER: ${provider}`)
-	const timeoutMs = Number(env.LLM_TIMEOUT_MS ?? 20_000)
+	const timeoutMs = Number(env.LLM_TIMEOUT_MS?.trim() || 20_000)
 	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 120_000) {
 		throw new LlmError('config', 'LLM_TIMEOUT_MS must be between 500 and 120000')
 	}
@@ -35,9 +35,9 @@ export function llmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmEnvCo
 	}
 	return {
 		provider,
-		apiKey: (env.LLM_API_KEY ?? '').trim(),
-		baseUrl: (env.LLM_BASE_URL ?? 'https://api.openai.com/v1').trim(),
-		model: (env.LLM_MODEL ?? 'gpt-4o-mini').trim(),
+		apiKey: env.LLM_API_KEY?.trim() || '',
+		baseUrl: env.LLM_BASE_URL?.trim() || 'https://api.openai.com/v1',
+		model: env.LLM_MODEL?.trim() || 'gpt-4o-mini',
 		temperature,
 		maxCompletionTokens,
 		timeoutMs,

@@ -2,7 +2,7 @@
   "name": "wa-ai-voicebot-phase00-poc",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20.6.0" },
+  "engines": { "node": ">=22.5.0" },
   "scripts": {
     "dev": "node --env-file=.env --import tsx src/index.ts",
     "test": "node --import tsx --test tests/*.test.ts"

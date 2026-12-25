@@ -10,6 +10,8 @@ import { createLlmProvider, llmConfigFromEnv, LlmManager } from './ai/llm.js'
 import { createTtsProvider, ttsConfigFromEnv, TtsManager } from './tts/manager.js'
 import { VoiceManager } from './voices/manager.js'
 import { PersonalityManager } from './personality/manager.js'
+import { memoryConfigFromEnv, MemoryManager } from './memory/manager.js'
+import { SqliteMemoryRepository } from './storage/sqlite-repository.js'
 
 const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
 const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
@@ -66,6 +68,13 @@ if (ttsConfig) {
 	console.log(`Personality: ${personality.name} (${personality.id}) | voice=${resolvedVoice.voice}`)
 }
 
+const memoryConfig = memoryConfigFromEnv()
+const memory = memoryConfig ? new MemoryManager(new SqliteMemoryRepository(memoryConfig.dbPath), memoryConfig) : undefined
+if (memory && memoryConfig) {
+	const pruned = memory.pruneExpired()
+	console.log(`Memory enabled: sqlite path=${memoryConfig.dbPath} retention=${memoryConfig.retentionDays}d maxTurns=${memoryConfig.maxTurns} pruned=${pruned.messages + pruned.memories}`)
+}
+
 await mkdir(authDir, { recursive: true, mode: 0o700 })
 await chmod(authDir, 0o700)
 
@@ -79,7 +88,7 @@ async function connect(): Promise<void> {
 	const { state, saveCreds } = await useMultiFileAuthState(authDir)
 	const sock = makeWASocket({ auth: state })
 	const calls = createCallManager(sock)
-	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt, llm, tts, personality, resolvedVoice })
+	const callService = new VoiceCallService(calls, { allowed, timeoutMs: callTimeout, stt, llm, tts, personality, resolvedVoice, memory })
 	voice = callService
 	sock.ev.on('creds.update', () => void saveCreds())
 	sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -161,7 +170,13 @@ async function connect(): Promise<void> {
 	})
 }
 
-process.once('SIGINT', () => { stopping = true; clearTimeout(reconnectTimer); void voice?.hangup() })
-process.once('SIGTERM', () => { stopping = true; clearTimeout(reconnectTimer); void voice?.hangup() })
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+	process.once(signal, () => {
+		stopping = true
+		clearTimeout(reconnectTimer)
+		void voice?.hangup()
+		memory?.close()
+	})
+}
 
 await connect()

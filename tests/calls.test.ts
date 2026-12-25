@@ -142,3 +142,38 @@ test('STT → LLM turn completes with custom log callback (no unbound this.log)'
 	assert.ok(logs.some(m => m.startsWith('conversation turn: reply 13 chars')), logs.join('\n'))
 	assert.ok(!logs.some(m => m.startsWith('AI pipeline failed')))
 })
+
+test('memory seeds prior turns and records the completed turn', async () => {
+	const { manager } = fakeManager()
+	const { MemoryManager } = await import('../src/memory/manager.js')
+	const { SqliteMemoryRepository } = await import('../src/storage/sqlite-repository.js')
+	const memory = new MemoryManager(new SqliteMemoryRepository(':memory:'), { enabled: true, dbPath: ':memory:', retentionDays: 30, maxTurns: 5, contextBudgetChars: 1000 })
+	memory.recordTurn('14155550123', 'nama saya Arif', 'Halo Arif')
+	const prompts: string[] = []
+	const stt = new SttManager({ provider: { name: 'fake-stt', supportsStreaming: false, transcribe: async () => 'siapa nama saya' }, log: () => {} })
+	const llm = {
+		provider: { name: 'fake-llm' },
+		complete: async (messages: Array<{ role: string; content: string }>) => {
+			prompts.push(messages.map(m => `${m.role}:${m.content}`).join('|'))
+			return 'Nama Anda Arif'
+		}
+	} as unknown as LlmManager
+	const service = new VoiceCallService(manager, { ...opts, stt, llm, memory, log: () => {} })
+	try {
+		await service.place('14155550123')
+		await tick(30)
+		const receiver = (service.active!.call as unknown as { receiver: { subscribe: () => PassThrough } }).receiver.subscribe()
+		const voiced = Buffer.alloc(FRAME_SAMPLES * 2)
+		for (let i = 0; i < FRAME_SAMPLES; i++) voiced.writeInt16LE(Math.round(Math.sin(i * 0.1) * 0.2 * 32767), i * 2)
+		receiver.write(Buffer.concat(Array.from({ length: 5 }, () => voiced)))
+		receiver.write(Buffer.concat(Array.from({ length: 10 }, () => Buffer.alloc(FRAME_SAMPLES * 2))))
+		await tick(80)
+		assert.ok(prompts.at(-1)!.includes('user:nama saya Arif'), 'prior turn seeded into context')
+		const stored = memory.seedContext('14155550123')
+		assert.ok(stored.some(m => m.content === 'siapa nama saya'))
+		assert.ok(stored.some(m => m.content === 'Nama Anda Arif'))
+		await service.hangup()
+	} finally {
+		memory.close()
+	}
+})

@@ -20,6 +20,8 @@ import { QueuedPcmResource } from '../tts/queue.js'
 import type { CallSession } from './state.js'
 import type { Personality } from '../personality/types.js'
 import type { ResolvedVoice } from '../voices/types.js'
+import type { MemoryManager } from '../memory/manager.js'
+import { digitsFromJid } from '../config.js'
 
 export interface CallServiceOptions {
 	/** Numbers allowed to call in or be called. */
@@ -40,6 +42,8 @@ export interface CallServiceOptions {
 	personality?: Personality
 	/** Voice resolved against the active TTS provider for this personality. */
 	resolvedVoice?: ResolvedVoice
+	/** Optional persistent memory (history across calls, preferences, long-term notes). */
+	memory?: MemoryManager
 	/** Opening spoken by TTS at call start so the caller knows they are talking to an AI. */
 	greeting?: string
 	log?: (message: string) => void
@@ -70,7 +74,7 @@ export class VoiceCallService {
 		this.pending = true
 		try {
 			const call = await this.calls.place(`${to}@s.whatsapp.net`)
-			void this.run(call, 'outgoing').catch(error => this.log(`outgoing call error: ${error.message}`))
+			void this.run(call, 'outgoing', to).catch(error => this.log(`outgoing call error: ${error.message}`))
 		} finally {
 			this.pending = false
 		}
@@ -91,7 +95,7 @@ export class VoiceCallService {
 		this.pending = true
 		try {
 			const call = await offer.accept()
-			void this.run(call, 'incoming').catch(error => this.log(`incoming call error: ${error.message}`))
+			void this.run(call, 'incoming', caller).catch(error => this.log(`incoming call error: ${error.message}`))
 		} catch (error) {
 			this.log(`incoming call failed: ${(error as Error).message}`)
 		} finally {
@@ -99,7 +103,7 @@ export class VoiceCallService {
 		}
 	}
 
-	private async run(call: Call, direction: CallSession['direction']): Promise<void> {
+	private async run(call: Call, direction: CallSession['direction'], peerDigits: string | undefined): Promise<void> {
 		const session: CallSession = { call, direction, startedAt: Date.now(), receivedBytes: 0 }
 		this.session = session
 		const player = createAudioPlayer({ behaviors: { noSubscriber: 'play' } })
@@ -108,8 +112,13 @@ export class VoiceCallService {
 		let aiController: AbortController | undefined
 		let generation = 0
 		let silenceLogged = false
+		const userId = peerDigits ?? digitsFromJid(call.peer)
+		const baseSystemPrompt = this.options.personality?.systemPrompt ?? this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT
 		const context = this.options.llm
-			? new ConversationContext({ systemPrompt: this.options.personality?.systemPrompt ?? this.options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT })
+			? new ConversationContext({
+				systemPrompt: baseSystemPrompt,
+				initialHistory: this.options.memory?.seedContext(userId)
+			})
 			: undefined
 		const silenceTimer = setTimeout(() => {
 			if (!silenceLogged) {
@@ -135,8 +144,11 @@ export class VoiceCallService {
 			}
 			this.log(`STT transcript ready in ${Date.now() - sttStartedAt} ms (${text.length} chars)`)
 			if (!this.options.llm || !context || signal.aborted || gen !== generation) return
+			const memory = this.options.memory
+			if (memory) context.setSystemPrompt(memory.composeSystemPrompt(baseSystemPrompt, userId, text))
+			else context.setSystemPrompt(baseSystemPrompt)
 			context.add('user', text)
-			await runConversationTurn({
+			const { reply } = await runConversationTurn({
 				context,
 				llm: this.options.llm,
 				tts: this.options.tts,
@@ -149,6 +161,7 @@ export class VoiceCallService {
 				ttsSpeed: this.options.resolvedVoice?.speed,
 				onAudio: chunk => enqueueAudio(chunk, gen, signal)
 			})
+			if (memory && reply && !signal.aborted && gen === generation) memory.recordTurn(userId, text, reply)
 		}
 
 		const pipeline = new AudioPipeline({

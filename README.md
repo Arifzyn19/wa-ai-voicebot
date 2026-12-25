@@ -17,7 +17,7 @@ Authorization: the bot's own account (self-chat) always; other numbers only if l
 
 ## Requirements
 
-- Node.js 20.6+; Baileys and `baileys-voip` declare Node.js 20+.
+- Node.js 22.5+ (`node:sqlite` is used for optional memory).
 - `baileys` 7.3.0, `baileys-voip` 0.1.3, `node-datachannel` 0.33.7.
 - `node-datachannel` uses platform-specific native binaries (or a native build fallback). FFmpeg is only needed by `baileys-voip` for non-raw-PCM sources; this POC generates raw 16 kHz mono s16le in memory, so FFmpeg is not in the playback path.
 - Tested host: Linux x86_64, Node v24.24.0, npm 11.21.3, FFmpeg 5.1.9. No target phone/WhatsApp account available in this environment.
@@ -34,4 +34,4 @@ For code pairing, enter the displayed code in WhatsApp's Linked devices flow. Th
 
 ## Phase 00 evidence
 
-Reports: `docs/reports/PHASE-00-REPORT.md` (pairing, both call directions, duplex audio, hangup PASS on real devices), `PHASE-01-REPORT.md` (connection + text commands), `PHASE-02-REPORT.md` (modular call manager), `PHASE-03-REPORT.md` (VAD/barge-in pipeline, PASS live), `PHASE-04-REPORT.md` (STT: Deepgram + OpenAI-compatible), `PHASE-05-REPORT.md` (LLM), `PHASE-06-REPORT.md` (TTS + playback queue), `PHASE-07-REPORT.md` (real-time AI conversation, PASS live), `PHASE-08-REPORT.md` (personality & voice). Local tests and static checks do not prove real WhatsApp transport — record sanitized evidence in the phase report before claiming PASS.
+Reports: `docs/reports/PHASE-00-REPORT.md` (pairing, both call directions, duplex audio, hangup PASS on real devices), `PHASE-01-REPORT.md` (connection + text commands), `PHASE-02-REPORT.md` (modular call manager), `PHASE-03-REPORT.md` (VAD/barge-in pipeline, PASS live), `PHASE-04-REPORT.md` (STT: Deepgram + OpenAI-compatible), `PHASE-05-REPORT.md` (LLM), `PHASE-06-REPORT.md` (TTS + playback queue), `PHASE-07-REPORT.md` (real-time AI conversation, PASS live), `PHASE-08-REPORT.md` (personality & voice), `PHASE-09-REPORT.md` (memory). Local tests and static checks do not prove real WhatsApp transport — record sanitized evidence in the phase report before claiming PASS.

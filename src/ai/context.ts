@@ -6,6 +6,8 @@ export interface ContextOptions {
 	maxTurns?: number
 	/** Max total characters of history (excluding system prompt). */
 	maxChars?: number
+	/** Prior turns (e.g. loaded from persistent memory) to seed the rolling window. */
+	initialHistory?: ChatMessage[]
 }
 
 /** Rolling per-call conversation context; always keeps the system prompt first. */
@@ -17,6 +19,14 @@ export class ConversationContext {
 	constructor(private readonly options: ContextOptions) {
 		this.maxTurns = options.maxTurns ?? 10
 		this.maxChars = options.maxChars ?? 8_000
+		for (const m of options.initialHistory ?? []) {
+			if (m.role === 'user' || m.role === 'assistant') this.add(m.role, m.content)
+		}
+	}
+
+	/** Replaces the system prompt (e.g. to inject stored user memory for this turn). */
+	setSystemPrompt(prompt: string): void {
+		this.options.systemPrompt = prompt
 	}
 
 	add(role: Exclude<ChatRole, 'system' | 'developer'>, content: string): void {

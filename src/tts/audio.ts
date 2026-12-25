@@ -16,14 +16,16 @@ export function wavToPcm(wav: Buffer, targetRate = SAMPLE_RATE): Buffer {
 		const id = wav.toString('ascii', offset, offset + 4)
 		const size = wav.readUInt32LE(offset + 4)
 		const start = offset + 8
-		if (start + size > wav.length) break
-		if (id === 'fmt ' && size >= 16) {
+		if (id === 'fmt ' && size >= 16 && start + 16 <= wav.length) {
 			format = wav.readUInt16LE(start)
 			channels = wav.readUInt16LE(start + 2)
 			sampleRate = wav.readUInt32LE(start + 4)
 			bits = wav.readUInt16LE(start + 14)
 		} else if (id === 'data') {
-			data = wav.subarray(start, start + size)
+			// Deepgram streams WAV with a placeholder data size (0x7fff0000); clamp to received bytes.
+			const length = Math.min(size, wav.length - start)
+			data = wav.subarray(start, start + length)
+			break
 		}
 		offset = start + size + (size % 2)
 	}

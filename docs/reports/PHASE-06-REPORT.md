@@ -1,6 +1,6 @@
 # Phase 06 — TTS Integration
 
-**Status: PARTIAL** — provider TTS **OpenAI-compatible** dan **Deepgram Aura** (`/v1/speak`), konversi WAV→PCM, playback queue endless (RTP keepalive), dan integrasi STT→LLM→TTS selesai; 50 unit test + typecheck + boot smoke PASS. TTS belum diuji pada panggilan nyata.
+**Status: PARTIAL** — provider TTS **OpenAI-compatible** dan **Deepgram Aura** (`/v1/speak`), konversi WAV→PCM, playback queue endless (RTP keepalive), dan integrasi STT→LLM→TTS selesai; 50 unit test + typecheck PASS; **Deepgram Aura live API terverifikasi** (`92158 PCM bytes = 2.88 s`), belum uji sapaan/jawaban terdengar pada panggilan nyata.
 
 ## Implementasi
 
@@ -8,6 +8,7 @@
 - `src/tts/audio.ts` — `wavToPcm`: parser RIFF/WAVE (fmt + data), downmix ke mono, resample linear ke 16 kHz; menolak format non-PCM.
 - `src/tts/providers/openai-compatible.ts` — POST `${TTS_BASE_URL}/audio/speech` JSON (`model`, `input`, `voice`, `response_format: 'wav'`, `speed`), Bearer auth, timeout + abort, konversi WAV→PCM.
 - `src/tts/queue.ts` — `QueuedPcmResource extends AudioResource`: `ended` selalu `false`, `readable` selalu `true`, mengeluarkan frame 60 ms dari antrean lalu **senyap endless** bila kosong; `enqueue(pcm)` & `clear()` untuk barge-in. Ini menjaga RTP tetap mengalir (menghentikan player memutus panggilan, lihat Phase 00).
+- `src/tts/audio.ts` — `wavToPcm` kini menerima WAV streaming dengan placeholder `data` size `0x7fff0000` (Deepgram `/v1/speak` memakai chunked transfer); ukuran data di-clamp ke byte yang diterima.
 - `src/tts/providers/deepgram.ts` — `DeepgramTts`: POST `${TTS_BASE_URL}/speak?model=<aura>&encoding=linear16&container=wav&sample_rate=16000`, `Authorization: Token <key>`, body `{"text"}`, WAV→PCM via `wavToPcm`. Memakai kredensial Deepgram yang sama dengan STT ($200 free credit saat daftar, tanpa kartu kredit). Aura-2 hanya mendukung en/es/de/fr/nl/it/ja — **tidak ada Bahasa Indonesia**; untuk dev tes bahasa Indonesia pakai Google Cloud TTS (4M char/bulan gratis, `id-ID`) atau Piper/Kokoro lokal.
 - `src/tts/manager.ts` — `ttsConfigFromEnv`, `createTtsProvider`, `TtsManager` (batas panjang teks, log `TTS ... N PCM bytes` tanpa teks).
   - Env: `TTS_PROVIDER` (kosong = nonaktif; `deepgram` atau `openai-compatible`), `TTS_API_KEY` (untuk Deepgram boleh `DEEPGRAM_API_KEY` / `STT_API_KEY`), `TTS_BASE_URL` (default per provider), `TTS_MODEL` (default `aura-2-thalia-en` / `gpt-4o-mini-tts`), `TTS_VOICE` (default `alloy`), `TTS_SPEED` (0.25–4), `TTS_TIMEOUT_MS`, `TTS_MAX_CHARS` (50–4096, default 1000).
@@ -51,7 +52,8 @@ Tidak ada dependency baru. Endpoint `/v1/audio/speech` diverifikasi via Context7
 
 ## Remaining issues
 
-1. Isi `TTS_PROVIDER=deepgram` (memakai `DEEPGRAM_API_KEY` yang sudah ada) untuk dev tes cepat; untuk Bahasa Indonesia natural, siapkan provider `id-ID` (Google Cloud TTS gratis 4M char/bulan atau Piper/Kokoro lokal). Lalu uji panggilan nyata: sapaan → transkrip → jawaban LLM → suara AI terdengar; uji barge-in; catat log tersanitasi.
+1. Uji lagi panggilan nyata setelah perbaikan parser WAV streaming (sapaan + jawaban TTS harus terdengar; sebelumnya `greeting TTS failed: TTS WAV has no data chunk`).
+2. Isi `TTS_PROVIDER=deepgram` (memakai `DEEPGRAM_API_KEY` yang sudah ada) untuk dev tes cepat; untuk Bahasa Indonesia natural, siapkan provider `id-ID` (Google Cloud TTS gratis 4M char/bulan atau Piper/Kokoro lokal). Lalu uji panggilan nyata: sapaan → transkrip → jawaban LLM → suara AI terdengar; uji barge-in; catat log tersanitasi.
 2. Lanjut Phase 07 (real-time conversation: chunking, sapaan AI, latency & failure tuning).
 
 ## Acceptance criteria

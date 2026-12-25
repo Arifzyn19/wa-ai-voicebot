@@ -43,6 +43,11 @@ test('wavToPcm round-trips 16 kHz mono PCM and rejects invalid audio', () => {
 	assert.throws(() => wavToPcm(Buffer.alloc(100)), (e: unknown) => e instanceof TtsError && e.code === 'audio_format')
 	const wav8k = pcmToWav(pcm.subarray(0, FRAME_SAMPLES), 8000)
 	assert.equal(wavToPcm(wav8k, 16_000).length, FRAME_SAMPLES * 2)
+	// Streaming WAV with placeholder data size 0x7fff0000 (Deepgram /v1/speak)
+	const streamingWav = pcmToWav(pcm)
+	streamingWav.writeUInt32LE(0x7fff0024, 4)
+	streamingWav.writeUInt32LE(0x7fff0000, 40)
+	assert.deepEqual(wavToPcm(streamingWav), pcm)
 })
 
 test('ttsConfigFromEnv validates provider, speed, timeout and maxChars', () => {

@@ -1,4 +1,5 @@
 import { SttError, type TranscribeOptions, type TranscriptionProvider } from '../types.js'
+import { fetchWithRetry } from '../../retry.js'
 import { pcmToWav } from '../wav.js'
 
 export interface OpenAICompatibleSttOptions {
@@ -50,12 +51,12 @@ export class OpenAICompatibleStt implements TranscriptionProvider {
 		const url = `${this.options.baseUrl.replace(/\/$/, '')}/audio/transcriptions`
 		let response: Response
 		try {
-			response = await this.fetchImpl(url, {
+			response = await fetchWithRetry(() => this.fetchImpl(url, {
 				method: 'POST',
 				headers: { Authorization: `Bearer ${this.options.apiKey}` },
 				body: form,
-				signal
-			})
+								signal
+			}), { signal: options.signal })
 		} catch (error) {
 			if (options.signal?.aborted || signal.aborted && !timeout.aborted) throw new SttError('aborted', 'Transcription aborted')
 			if (timeout.aborted) throw new SttError('timeout', `STT timed out after ${this.options.timeoutMs} ms`)

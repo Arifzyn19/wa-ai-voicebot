@@ -1,4 +1,5 @@
 import { SttError, type TranscribeOptions, type TranscriptionProvider } from '../types.js'
+import { fetchWithRetry } from '../../retry.js'
 import { pcmToWav } from '../wav.js'
 
 export interface DeepgramSttOptions {
@@ -48,12 +49,12 @@ export class DeepgramStt implements TranscriptionProvider {
 		const url = `${this.baseUrl}/listen?${params.toString()}`
 		let response: Response
 		try {
-			response = await this.fetchImpl(url, {
+			response = await fetchWithRetry(() => this.fetchImpl(url, {
 				method: 'POST',
 				headers: { Authorization: `Token ${this.options.apiKey}`, 'Content-Type': 'audio/wav' },
 				body: Uint8Array.from(pcmToWav(pcm)),
-				signal
-			})
+								signal
+			}), { signal: options.signal })
 		} catch (error) {
 			if (options.signal?.aborted || (signal.aborted && !timeout.aborted)) throw new SttError('aborted', 'Transcription aborted')
 			if (timeout.aborted) throw new SttError('timeout', `Deepgram STT timed out after ${this.options.timeoutMs} ms`)

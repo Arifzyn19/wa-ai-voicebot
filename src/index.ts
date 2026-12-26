@@ -13,11 +13,17 @@ import { PersonalityManager } from './personality/manager.js'
 import { memoryConfigFromEnv, MemoryManager } from './memory/manager.js'
 import { SqliteMemoryRepository } from './storage/sqlite-repository.js'
 import { UserSettingsService } from './user-settings.js'
+import { RateLimiter } from './retry.js'
 
 const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
 const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
 const authDir = process.env.AUTH_DIR ?? 'data/auth'
 const callTimeout = Number(process.env.CALL_TIMEOUT_MS ?? 45_000)
+const commandRatePerMinute = Number(process.env.COMMAND_RATE_LIMIT_PER_MINUTE?.trim() || 20)
+if (!Number.isSafeInteger(commandRatePerMinute) || commandRatePerMinute < 1 || commandRatePerMinute > 600) {
+	throw new Error('COMMAND_RATE_LIMIT_PER_MINUTE must be between 1 and 600')
+}
+const commandLimiter = new RateLimiter({ max: commandRatePerMinute, windowMs: 60_000 })
 const pairingMode = process.env.PAIRING_MODE ?? 'code'
 const pairingPhone = process.env.PAIRING_PHONE_NUMBER
 const targetArg = process.argv.indexOf('--call')
@@ -118,6 +124,11 @@ async function connect(): Promise<void> {
 				: jid.endsWith('@lid')
 					? (digitsFromJid(message.key.remoteJidAlt) ?? '')
 					: (digitsFromJid(jid) ?? '')
+			if (!commandLimiter.allow(from ?? jid)) {
+				console.log('command rate limited for sender')
+				await sock.sendMessage(jid, { text: 'Too many commands. Try again in a minute.' }).catch(() => {})
+				continue
+			}
 			const active = callService.active
 			const result = handleCommand(text, from ?? '', commandEnv({
 				allowed,

@@ -1,4 +1,5 @@
 import { TtsError, type SynthesisOptions, type TtsProvider } from '../types.js'
+import { fetchWithRetry } from '../../retry.js'
 import { wavToPcm } from '../audio.js'
 
 export interface DeepgramTtsOptions {
@@ -45,12 +46,12 @@ export class DeepgramTts implements TtsProvider {
 		const url = `${this.baseUrl}${isFlux ? '/v2/speak' : '/v1/speak'}?${params.toString()}`
 		let response: Response
 		try {
-			response = await this.fetchImpl(url, {
+			response = await fetchWithRetry(() => this.fetchImpl(url, {
 				method: 'POST',
 				headers: { Authorization: `Token ${this.options.apiKey}`, 'Content-Type': 'application/json' },
 				body: JSON.stringify({ text }),
 				signal
-			})
+			}), { signal: options.signal })
 		} catch (error) {
 			if (options.signal?.aborted || (signal.aborted && !timeout.aborted)) throw new TtsError('aborted', 'TTS request aborted')
 			if (timeout.aborted) throw new TtsError('timeout', `Deepgram TTS timed out after ${this.options.timeoutMs} ms`)

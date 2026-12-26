@@ -1,4 +1,5 @@
 import { TtsError, type SynthesisOptions, type TtsProvider } from '../types.js'
+import { fetchWithRetry } from '../../retry.js'
 import { wavToPcm } from '../audio.js'
 
 export interface OpenAICompatibleTtsOptions {
@@ -44,12 +45,12 @@ export class OpenAICompatibleTts implements TtsProvider {
 		const url = `${this.options.baseUrl.replace(/\/$/, '')}/audio/speech`
 		let response: Response
 		try {
-			response = await this.fetchImpl(url, {
+			response = await fetchWithRetry(() => this.fetchImpl(url, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.options.apiKey}` },
 				body: JSON.stringify(body),
 				signal
-			})
+			}), { signal: options.signal })
 		} catch (error) {
 			if (options.signal?.aborted || (signal.aborted && !timeout.aborted)) throw new TtsError('aborted', 'TTS request aborted')
 			if (timeout.aborted) throw new TtsError('timeout', `TTS timed out after ${this.options.timeoutMs} ms`)

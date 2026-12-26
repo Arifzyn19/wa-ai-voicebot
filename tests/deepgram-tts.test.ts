@@ -95,3 +95,24 @@ test('Deepgram TTS isolates HTTP error, timeout, empty text and abort', async ()
 	controller.abort()
 	await assert.rejects(provider.synthesize('halo', { signal: controller.signal }), (e: unknown) => e instanceof TtsError && e.code === 'aborted')
 })
+
+test('Deepgram TTS retries once on 503 before returning audio', async () => {
+	let hits = 0
+	await withServer(async (req) => {
+		hits++
+		if (hits === 1) {
+			req.socket.end('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\n\r\nbusy')
+			return
+		}
+		const wav = pcmToWav(pcm)
+		req.socket.end(Buffer.concat([
+			Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: ${wav.length}\r\n\r\n`),
+			wav
+		]))
+	}, async baseUrl => {
+		const cfg = ttsConfigFromEnv({ TTS_PROVIDER: 'deepgram', TTS_API_KEY: 'k', TTS_BASE_URL: baseUrl, TTS_MODEL: 'flux-dewi-id' })!
+		const out = await new TtsManager(createTtsProvider(cfg), cfg.maxChars, silentLog).synthesize('halo')
+		assert.deepEqual(out, pcm)
+		assert.equal(hits, 2)
+	})
+})

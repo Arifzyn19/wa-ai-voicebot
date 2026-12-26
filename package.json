@@ -1,11 +1,39 @@
 {
-  "name": "wa-ai-voicebot-phase00-poc",
-  "private": true,
+  "name": "akane-ai",
+  "version": "1.0.0",
+  "description": "Self-hosted AI voice-calling bot for WhatsApp: real-time VAD, STT, LLM and TTS with personalities, memory and text commands.",
+  "license": "MIT",
+  "author": "Arifzyn19 <arifzynapis19@gmail.com>",
+  "homepage": "https://github.com/Arifzyn19/wa-ai-voicebot#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Arifzyn19/wa-ai-voicebot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Arifzyn19/wa-ai-voicebot/issues"
+  },
+  "keywords": [
+    "whatsapp",
+    "voice-call",
+    "ai",
+    "voice-bot",
+    "baileys",
+    "deepgram",
+    "tts",
+    "stt",
+    "llm",
+    "openai-compatible",
+    "typescript"
+  ],
   "type": "module",
-  "engines": { "node": ">=22.5.0" },
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "dev": "node --env-file=.env --import tsx src/index.ts",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "start": "node --env-file=.env --import tsx src/index.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "baileys": "7.3.0",

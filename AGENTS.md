@@ -6,9 +6,10 @@ WhatsApp voice-call bot. Phase 00 (calling POC), Phase 01 (connection + text com
 
 ```bash
 npm test                          # node --test via tsx; no watch, no frameworks
-npx tsc --noEmit                  # typecheck (no build step; tsx runs TS directly)
+npm run typecheck                 # tsc --noEmit (no build step; tsx runs TS directly)
 node --import tsx --test tests/tone.test.ts   # single test file
 npm run dev                       # = node --env-file=.env --import tsx src/index.ts
+npm start                         # same as dev, for production/Docker use
 npm run dev -- --call 14155550123 # place an outgoing call (must be allowlisted)
 ```
 

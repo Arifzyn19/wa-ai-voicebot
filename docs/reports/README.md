@@ -5,10 +5,10 @@ Implementation notes, test results, and (sanitized) live evidence per phase. Sta
 | Phase | Topic | Report | Status |
 |---|---|---|---|
 | 00 | Research & technical validation (Baileys + `baileys-voip`, real calls) | [PHASE-00](PHASE-00-REPORT.md) | PASS (live) |
-| 01 | Connection layer + text commands | [PHASE-01](PHASE-01-REPORT.md) | PASS |
-| 02 | Modular call manager | [PHASE-02](PHASE-02-REPORT.md) | PASS |
+| 01 | Connection layer + text commands | [PHASE-01](PHASE-01-REPORT.md) | PARTIAL (superseded by 07 live) |
+| 02 | Modular call manager | [PHASE-02](PHASE-02-REPORT.md) | PARTIAL (superseded by 07 live) |
 | 03 | VAD / barge-in audio pipeline | [PHASE-03](PHASE-03-REPORT.md) | PASS (live) |
-| 04 | STT providers (Deepgram, OpenAI-compatible) | [PHASE-04](PHASE-04-REPORT.md) | PASS (live) |
+| 04 | STT providers (Deepgram, OpenAI-compatible) | [PHASE-04](PHASE-04-REPORT.md) | PARTIAL in report; live-verified in 07 |
 | 05 | LLM (OpenAI-compatible, SSE) | [PHASE-05](PHASE-05-REPORT.md) | PASS (live) |
 | 06 | TTS + playback queue | [PHASE-06](PHASE-06-REPORT.md) | PASS (live) |
 | 07 | Real-time AI conversation | [PHASE-07](PHASE-07-REPORT.md) | PASS (live) |

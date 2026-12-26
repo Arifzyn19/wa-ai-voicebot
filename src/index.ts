@@ -1,4 +1,5 @@
-import { mkdir, chmod } from 'node:fs/promises'
+import { mkdir, chmod, readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import qrcode from 'qrcode-terminal'
 import makeWASocket, { DisconnectReason, getInteractiveResponse, useMultiFileAuthState } from 'baileys'
 import { createCallManager } from 'baileys-voip'
@@ -14,10 +15,12 @@ import { memoryConfigFromEnv, MemoryManager } from './memory/manager.js'
 import { SqliteMemoryRepository } from './storage/sqlite-repository.js'
 import { UserSettingsService } from './user-settings.js'
 import { RateLimiter } from './retry.js'
-import { commandFromButtonId, menuButtons, wantsMenu } from './buttons.js'
+import { commandFromButtonId, menuButtons } from './buttons.js'
+import { wantsMenu } from './menu.js'
 import { validateStartupEnv } from './startup.js'
 import { startHealthServer } from './health.js'
 
+const HELP_IMAGE = fileURLToPath(new URL('../assets/help.jpg', import.meta.url))
 const startup = validateStartupEnv()
 const { allowed, admins, authDir, callTimeoutMs: callTimeout, pairingMode, pairingPhone, commandRatePerMinute, outgoingNumber } = startup
 const commandLimiter = new RateLimiter({ max: commandRatePerMinute, windowMs: 60_000 })
@@ -153,12 +156,20 @@ async function connect(): Promise<void> {
 				? `Deleted ${from && memory ? memory.clearUser(from) : 0} stored record(s) for you.`
 				: undefined
 			const replyText = forgetReply ?? result.reply
-			if (wantsMenu(text) && result.action?.kind === 'menu') {
-				await sock.sendMessage(jid, { replyButtons: { body: replyText, footer: 'Akane AI', buttons: menuButtons() } })
-					.catch(() => sock.sendMessage(jid, { text: replyText }))
-					.catch(error => console.error('command reply failed:', error.message))
+			const menu = wantsMenu(text) && result.action?.kind === 'menu'
+			const menuImage = menu ? await readFile(HELP_IMAGE).catch(() => undefined) : undefined
+			const sendText = () => sock.sendMessage(jid, { text: replyText }).catch(error => console.error('command reply failed:', error.message))
+			if (menu) {
+				await sock.sendMessage(jid, {
+					replyButtons: {
+						header: menuImage ? { title: 'Akane AI', image: menuImage } : undefined,
+						body: replyText,
+						footer: 'Akane AI',
+						buttons: menuButtons()
+					}
+				}).catch(() => sendText())
 			} else {
-				await sock.sendMessage(jid, { text: replyText }).catch(error => console.error('command reply failed:', error.message))
+				await sendText()
 			}
 			if (result.action?.kind === 'hangup') void callService.hangup()
 			if (result.action?.kind === 'remember' && from) memory?.saveMemory(from, result.action.text, 'note')

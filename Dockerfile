@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm install --no-save tsx@^4.20.0
 COPY tsconfig.json ./
 COPY src ./src
+COPY assets ./assets
 ENV AUTH_DIR=/app/data/auth MEMORY_DB_PATH=/app/data/memory.sqlite NODE_ENV=production
 RUN mkdir -p /app/data && chmod 700 /app/data
 USER node

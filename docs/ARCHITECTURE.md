@@ -41,6 +41,7 @@ Key invariants:
 | `src/health.ts` | Optional HTTP `/health` and `/status` JSON snapshot. |
 | `src/config.ts` | Phone normalization, allowlist parsing, JID → digits. |
 | `src/commands.ts` | Pure command parser and authorization (owner + admins). |
+| `src/menu.ts` | Pure menu renderer: categories, boxed layout, rotating greeting (no emoji), `wantsMenu`. |
 | `src/buttons.ts` | Quick-reply button definitions for `/menu` and mapping a tapped button id back to a command. |
 | `src/user-settings.ts` | Per-user `personality`, `voice`, `model` stored in memory preferences. |
 | `src/retry.ts` | `fetchWithRetry` (429/502/503/504, 1 retry, never on abort) and fixed-window `RateLimiter`. |

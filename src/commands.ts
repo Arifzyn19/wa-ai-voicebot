@@ -1,4 +1,5 @@
 import { allowedNumbers, normalizePhone } from './config.js'
+import { renderMenu } from './menu.js'
 
 export type CommandId = 'help' | 'menu' | 'status' | 'call' | 'hangup' | 'personality' | 'voice' | 'memory' | 'model' | 'forget' | 'history'
 
@@ -33,22 +34,6 @@ export interface CommandResult {
 		| { kind: 'menu' }
 }
 
-const HELP = [
-	'Commands (owner/admin only):',
-	'/help — this list',
-	'/menu — this list with buttons',
-	'/status — connection and call state',
-	'/call <number> — place an allowlisted voice call',
-	'/hangup — end the active call',
-	'/personality [id] — list or set your personality',
-	'/voice [id] — list or set your TTS voice',
-	'/model [name] — show or set your LLM model override',
-	'/memory [text] — show your saved memory or save a long-term note',
-	'/history — show your last stored turns',
-	'/forget — delete all your stored history, preferences and notes',
-	'This is an automated AI bot.'
-].join('\n')
-
 /** Bot commands are gated to the bot owner (self) and the admin list; admins are not implied by the call allowlist. */
 export function isAuthorized(from: string | null | undefined, env: CommandEnv): boolean {
 	if (!from) return false
@@ -67,7 +52,7 @@ export function handleCommand(input: string, fromJid: string, env: CommandEnv): 
 	switch (cmd) {
 		case '/help':
 		case '/menu':
-			return { reply: HELP, action: { kind: 'menu' } }
+			return { reply: renderMenu({ category: args[0] }), action: args[0] ? undefined : { kind: 'menu' } }
 		case '/status': {
 			const lines = [env.connected ? 'WhatsApp: connected' : 'WhatsApp: disconnected']
 			if (env.activeCall) lines.push(`Call: active (${env.activeCall.id})`)

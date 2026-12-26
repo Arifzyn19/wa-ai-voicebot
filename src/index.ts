@@ -2,7 +2,7 @@ import { mkdir, chmod } from 'node:fs/promises'
 import qrcode from 'qrcode-terminal'
 import makeWASocket, { DisconnectReason, useMultiFileAuthState } from 'baileys'
 import { createCallManager } from 'baileys-voip'
-import { allowedNumbers, digitsFromJid, normalizePhone } from './config.js'
+import { digitsFromJid } from './config.js'
 import { commandEnv, handleCommand } from './commands.js'
 import { VoiceCallService } from './calls/manager.js'
 import { createSttProvider, sttConfigFromEnv, SttManager } from './stt/manager.js'
@@ -14,32 +14,19 @@ import { memoryConfigFromEnv, MemoryManager } from './memory/manager.js'
 import { SqliteMemoryRepository } from './storage/sqlite-repository.js'
 import { UserSettingsService } from './user-settings.js'
 import { RateLimiter } from './retry.js'
+import { validateStartupEnv } from './startup.js'
+import { startHealthServer } from './health.js'
 
-const allowed = allowedNumbers(process.env.ALLOWED_TEST_NUMBERS)
-const admins = allowedNumbers(process.env.ADMIN_NUMBERS)
-const authDir = process.env.AUTH_DIR ?? 'data/auth'
-const callTimeout = Number(process.env.CALL_TIMEOUT_MS ?? 45_000)
-const commandRatePerMinute = Number(process.env.COMMAND_RATE_LIMIT_PER_MINUTE?.trim() || 20)
-if (!Number.isSafeInteger(commandRatePerMinute) || commandRatePerMinute < 1 || commandRatePerMinute > 600) {
-	throw new Error('COMMAND_RATE_LIMIT_PER_MINUTE must be between 1 and 600')
-}
+const startup = validateStartupEnv()
+const { allowed, admins, authDir, callTimeoutMs: callTimeout, pairingMode, pairingPhone, commandRatePerMinute, outgoingNumber } = startup
 const commandLimiter = new RateLimiter({ max: commandRatePerMinute, windowMs: 60_000 })
-const pairingMode = process.env.PAIRING_MODE ?? 'code'
-const pairingPhone = process.env.PAIRING_PHONE_NUMBER
-const targetArg = process.argv.indexOf('--call')
-const outgoingNumber = targetArg >= 0 ? normalizePhone(process.argv[targetArg + 1] ?? '') : undefined
 let selfNumber: string | undefined
 let connected = false
 let voice: VoiceCallService | undefined
-
-if (!allowed.size) throw new Error('Set ALLOWED_TEST_NUMBERS in .env to an explicitly consenting test number')
-if (pairingMode !== 'code' && pairingMode !== 'qr') throw new Error('PAIRING_MODE must be code or qr')
-if (pairingMode === 'code' && !pairingPhone) throw new Error('Set PAIRING_PHONE_NUMBER for pairing-code mode')
-if (pairingPhone) normalizePhone(pairingPhone)
-if (!Number.isSafeInteger(callTimeout) || callTimeout < 5_000 || callTimeout > 120_000) {
-	throw new Error('CALL_TIMEOUT_MS must be between 5000 and 120000')
-}
-if (outgoingNumber && !allowed.has(outgoingNumber)) throw new Error('Outgoing test number is not allowlisted')
+let health: Awaited<ReturnType<typeof startHealthServer>> | undefined
+let reconnectTimer: NodeJS.Timeout | undefined
+let stopping = false
+const startedAt = Date.now()
 
 const sttConfig = sttConfigFromEnv()
 const stt = sttConfig ? new SttManager({ provider: createSttProvider(sttConfig), language: sttConfig.language }) : undefined
@@ -88,8 +75,23 @@ const ttsVoiceIds = ttsConfig ? voices.list(ttsConfig.provider).map(v => v.voice
 await mkdir(authDir, { recursive: true, mode: 0o700 })
 await chmod(authDir, 0o700)
 
-let reconnectTimer: NodeJS.Timeout | undefined
-let stopping = false
+if (startup.healthPort) {
+	health = await startHealthServer({
+		port: startup.healthPort,
+		host: startup.healthHost,
+		snapshot: () => ({
+			connected,
+			activeCall: !!voice?.active,
+			callStartedAt: voice?.active?.startedAt,
+			uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+			providers: { stt: sttConfig?.provider, llm: llmConfig?.provider, tts: ttsConfig?.provider },
+			memory: !!memory,
+			shuttingDown: stopping
+		})
+	})
+	console.log(`Health endpoint: http://${startup.healthHost}:${startup.healthPort}/health`)
+}
+
 let outgoingStarted = false
 let pairingCodeRequested = false
 
@@ -200,12 +202,23 @@ async function connect(): Promise<void> {
 	})
 }
 
+let shutdownPromise: Promise<void> | undefined
+async function shutdown(): Promise<void> {
+	if (shutdownPromise) return shutdownPromise
+	stopping = true
+	shutdownPromise = (async () => {
+		clearTimeout(reconnectTimer)
+		await voice?.hangup().catch(() => {})
+		await health?.close().catch(() => {})
+		memory?.close()
+	})()
+	return shutdownPromise
+}
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 	process.once(signal, () => {
-		stopping = true
-		clearTimeout(reconnectTimer)
-		void voice?.hangup()
-		memory?.close()
+		console.log(`received ${signal}; shutting down`)
+		void shutdown().then(() => process.exit(0), () => process.exit(1))
 	})
 }
 

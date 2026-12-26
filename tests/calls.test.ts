@@ -141,6 +141,7 @@ test('STT → LLM turn completes with custom log callback (no unbound this.log)'
 	assert.ok(logs.some(m => m.startsWith('STT transcript ready')))
 	assert.ok(logs.some(m => m.startsWith('conversation turn: reply 13 chars')), logs.join('\n'))
 	assert.ok(!logs.some(m => m.startsWith('AI pipeline failed')))
+	await service.hangup()
 })
 
 test('memory seeds prior turns and records the completed turn', async () => {

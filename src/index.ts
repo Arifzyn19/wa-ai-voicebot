@@ -1,6 +1,6 @@
 import { mkdir, chmod } from 'node:fs/promises'
 import qrcode from 'qrcode-terminal'
-import makeWASocket, { DisconnectReason, useMultiFileAuthState } from 'baileys'
+import makeWASocket, { DisconnectReason, getInteractiveResponse, useMultiFileAuthState } from 'baileys'
 import { createCallManager } from 'baileys-voip'
 import { digitsFromJid } from './config.js'
 import { commandEnv, handleCommand } from './commands.js'
@@ -14,6 +14,7 @@ import { memoryConfigFromEnv, MemoryManager } from './memory/manager.js'
 import { SqliteMemoryRepository } from './storage/sqlite-repository.js'
 import { UserSettingsService } from './user-settings.js'
 import { RateLimiter } from './retry.js'
+import { commandFromButtonId, menuButtons, wantsMenu } from './buttons.js'
 import { validateStartupEnv } from './startup.js'
 import { startHealthServer } from './health.js'
 
@@ -110,8 +111,10 @@ async function connect(): Promise<void> {
 		if (type !== 'notify') return
 		for (const message of messages) {
 			const fromMe = message.key.fromMe
-			const text = message.message?.conversation ?? message.message?.extendedTextMessage?.text
 			const jid = message.key.remoteJid
+			const interactive = getInteractiveResponse(message)
+			const buttonCommand = commandFromButtonId(interactive?.id)
+			const text = buttonCommand ?? message.message?.conversation ?? message.message?.extendedTextMessage?.text
 			if (!text?.startsWith('/') || !jid) continue
 			// Self-chat (phone messaging the bot's own account) arrives as fromMe; other fromMe messages are bot echoes/own sent texts.
 			const ownIds = new Set(
@@ -149,7 +152,14 @@ async function connect(): Promise<void> {
 			const forgetReply = result.action?.kind === 'forget'
 				? `Deleted ${from && memory ? memory.clearUser(from) : 0} stored record(s) for you.`
 				: undefined
-			await sock.sendMessage(jid, { text: forgetReply ?? result.reply }).catch(error => console.error('command reply failed:', error.message))
+			const replyText = forgetReply ?? result.reply
+			if (wantsMenu(text) && result.action?.kind === 'menu') {
+				await sock.sendMessage(jid, { replyButtons: { body: replyText, footer: 'Akane AI', buttons: menuButtons() } })
+					.catch(() => sock.sendMessage(jid, { text: replyText }))
+					.catch(error => console.error('command reply failed:', error.message))
+			} else {
+				await sock.sendMessage(jid, { text: replyText }).catch(error => console.error('command reply failed:', error.message))
+			}
 			if (result.action?.kind === 'hangup') void callService.hangup()
 			if (result.action?.kind === 'remember' && from) memory?.saveMemory(from, result.action.text, 'note')
 			if (result.action?.kind === 'personality' && from) userSettings.set(from, 'personality', result.action.id)

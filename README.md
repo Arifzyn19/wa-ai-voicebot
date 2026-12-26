@@ -109,7 +109,7 @@ See [`src/voices/catalog.ts`](src/voices/catalog.ts) for metadata.
 
 ## Text commands
 
-Send as a WhatsApp message to the paired account. Owner (self-chat) and `ADMIN_NUMBERS` only. `/help` and `/menu` reply with quick-reply buttons (Status, Personality, Voice, Memory, History); tapping one runs the same command as typing it.
+Send as a WhatsApp message to the paired account. Owner (self-chat) and `ADMIN_NUMBERS` only. `/help` and `/menu` reply with a boxed category menu, the help image thumbnail, and quick-reply buttons (Status, Personality, Voice, Memory, History); tapping one runs the same command as typing it. `/menu <kategori>` (`umum`, `panggilan`, `suara`, `memori`) shows one category.
 
 | Command | Effect |
 |---|---|

@@ -27,6 +27,8 @@ npx tsc --noEmit
 
 ## Pull requests
 
+`main` is protected: changes arrive through a pull request with the `test` check passing (typecheck + unit tests on Node 24). Direct pushes are restricted to the maintainer; PR branches are squash/merge-friendly and history on `main` stays linear.
+
 - Describe the change, the reason, and how it was tested.
 - Include live evidence (sanitized) if touching the call path, pairing, or providers.
 - Update relevant docs (`README.md`, `docs/CONFIGURATION.md`, `docs/ARCHITECTURE.md`, `docs/reports/`).

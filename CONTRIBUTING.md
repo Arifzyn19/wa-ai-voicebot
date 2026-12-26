@@ -13,6 +13,27 @@ npm test
 npx tsc --noEmit
 ```
 
+## Branch and review workflow
+
+`main` is protected (ruleset "main protection"):
+
+- Pull request required; the `test` check (typecheck + unit tests on Node 24) must pass.
+- Deletion and force-push are blocked; history on `main` stays linear.
+- The maintainer (repository admin) can bypass for emergency fixes; everyone else merges via PR.
+
+Branch names: `feat/<short-name>`, `fix/<short-name>`, `docs/<short-name>`, `chore/<short-name>`.
+
+```bash
+git switch -c feat/my-change
+# ...edit...
+npm test && npm run typecheck
+git commit -am "feat: my change"
+git push -u origin feat/my-change
+gh pr create --fill
+```
+
+Dependabot opens weekly PRs for npm dev dependencies and GitHub Actions; they go through the same check.
+
 ## Guidelines
 
 - Keep changes consistent with the existing structure and `node:test` + `assert/strict` style.
@@ -36,7 +57,7 @@ npx tsc --noEmit
 
 ## Reporting issues
 
-- Search existing issues first.
+- Search existing issues first; the bug template asks for commit, Node version, providers, and sanitized logs.
 - Include commit hash, Node version, provider configuration (names only, no keys), and sanitized log excerpts.
 - Never paste `.env`, pairing codes, QR data, phone numbers, or tokens.
 - Security issues: report privately (see `SECURITY.md`), not as public issues.

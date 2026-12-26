@@ -1,0 +1,47 @@
+name: Bug report
+description: Something is broken (calls, pairing, providers, commands, memory)
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste `.env`, API keys, pairing codes, QR data, phone numbers, or transcripts.
+        Security issues: report privately (see SECURITY.md), not here.
+  - type: input
+    id: commit
+    attributes:
+      label: Commit / version
+      placeholder: e.g. fd06f1a
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version and OS
+      placeholder: e.g. Node 24.24.0, Linux x86_64
+    validations:
+      required: true
+  - type: dropdown
+    id: providers
+    attributes:
+      label: Providers enabled
+      multiple: true
+      options: [STT deepgram, STT openai-compatible, LLM openai-compatible, TTS deepgram, TTS openai-compatible, memory enabled]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs
+      description: Remove phone numbers, keys, tokens, pairing codes, transcripts.
+      render: text

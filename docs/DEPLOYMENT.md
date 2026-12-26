@@ -65,7 +65,7 @@ Ensure `/opt/akane-ai/data` is owned by `akane` with mode `0700`.
 5. Watch logs for `AI pipeline failed`, `WhatsApp logged out`, or repeated reconnects. Do not paste logs containing phone numbers or pairing codes into issues.
 6. After provider changes, restart and verify startup logs list the expected STT/LLM/TTS providers, personality, and voice.
 7. Health endpoint: wire to your monitor; `503` means disconnected or shutting down.
-8. Upgrades: merge the PR through the `test` check (branch protection on `main`), then `git pull`, `npm install`, `npm test`, restart. SQLite schema is created/migrated automatically (`CREATE TABLE IF NOT EXISTS`).
+8. Upgrades: merge the PR through the `test` check (branch protection on `main`), then `git pull`, `npm install`, `npm test`, restart. A deploy that bypasses CI is not supported. SQLite schema is created/migrated automatically (`CREATE TABLE IF NOT EXISTS`).
 
 ## Reverse proxy
 

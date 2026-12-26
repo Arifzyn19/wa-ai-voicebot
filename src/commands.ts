@@ -1,6 +1,6 @@
 import { allowedNumbers, normalizePhone } from './config.js'
 
-export type CommandId = 'help' | 'status' | 'call' | 'hangup' | 'personality' | 'voice' | 'memory' | 'forget' | 'history' | 'model'
+export type CommandId = 'help' | 'menu' | 'status' | 'call' | 'hangup' | 'personality' | 'voice' | 'memory' | 'model' | 'forget' | 'history'
 
 export interface CommandEnv {
 	allowed: Set<string>
@@ -30,11 +30,13 @@ export interface CommandResult {
 		| { kind: 'model'; model: string }
 		| { kind: 'remember'; text: string }
 		| { kind: 'forget' }
+		| { kind: 'menu' }
 }
 
 const HELP = [
 	'Commands (owner/admin only):',
 	'/help — this list',
+	'/menu — this list with buttons',
 	'/status — connection and call state',
 	'/call <number> — place an allowlisted voice call',
 	'/hangup — end the active call',
@@ -64,7 +66,8 @@ export function handleCommand(input: string, fromJid: string, env: CommandEnv): 
 	}
 	switch (cmd) {
 		case '/help':
-			return { reply: HELP }
+		case '/menu':
+			return { reply: HELP, action: { kind: 'menu' } }
 		case '/status': {
 			const lines = [env.connected ? 'WhatsApp: connected' : 'WhatsApp: disconnected']
 			if (env.activeCall) lines.push(`Call: active (${env.activeCall.id})`)

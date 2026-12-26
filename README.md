@@ -109,11 +109,11 @@ See [`src/voices/catalog.ts`](src/voices/catalog.ts) for metadata.
 
 ## Text commands
 
-Send as a WhatsApp message to the paired account. Owner (self-chat) and `ADMIN_NUMBERS` only.
+Send as a WhatsApp message to the paired account. Owner (self-chat) and `ADMIN_NUMBERS` only. `/help` and `/menu` reply with quick-reply buttons (Status, Personality, Voice, Memory, History); tapping one runs the same command as typing it.
 
 | Command | Effect |
 |---|---|
-| `/help` | List commands |
+| `/help`, `/menu` | List commands (with quick-reply buttons) |
 | `/status` | Connection state, active call, call timeout |
 | `/call <number>` | Place a call to an allowlisted number |
 | `/hangup` | End the active call |
